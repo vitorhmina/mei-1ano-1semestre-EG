@@ -1,0 +1,31 @@
+from pathlib import Path
+
+import pytest
+
+from liftplan import check
+
+EXAMPLES = Path(__file__).resolve().parent.parent / "examples"
+
+
+@pytest.mark.parametrize("name", ["valid.lp", "valid2.lp"])
+def test_valid_examples_have_no_errors(name):
+    errors, total, _ = check((EXAMPLES / name).read_text(encoding="utf-8"))
+    assert errors == []
+    assert total > 0
+
+
+def test_valid_volume():
+    _, total, _ = check((EXAMPLES / "valid.lp").read_text(encoding="utf-8"))
+    assert total == 14380.0
+
+
+def test_invalid_example_reports_every_error():
+    errors, _, _ = check((EXAMPLES / "invalid.lp").read_text(encoding="utf-8"))
+    assert errors == [
+        "line 7: 'Deadlift' is not a declared exercise",
+        "line 8: rpe 15 out of range [1, 10]",
+        "line 9: cannot initialise int 'x' with string",
+        "line 10: 'last_rpe' is a builtin and cannot be assigned",
+        "line 13: duplicate day monday in week 1",
+        "line 15: week 3 out of sequence (expected 2)",
+    ]
