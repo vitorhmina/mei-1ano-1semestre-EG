@@ -100,6 +100,8 @@ TODO.md                   o que falta fazer na Parte II
    - 4.1 Qualidade da linguagem
    - 4.2 Qualidade da gramática
    - 4.3 Limitações
+5. Alterações à Linguagem (Parte II)
+   - 5.1 Unidades
 
 ---
 
@@ -124,8 +126,8 @@ A Tabela 1 mostra os conceitos do domínio e a construção da linguagem que os 
 | Programa | `program ID { ... }` | Unidade de topo. Contém constantes, variáveis, exercícios e rotinas. |
 | Exercício | `exercise ID { k: "v", ... }` | Entrada de catálogo com texto descritivo (categoria, equipamento, ...). Tem pelo menos um atributo. |
 | Rotina, semana, dia, sessão | `routine`, `week N`, `monday { ... }`, `session "nome"` | Estrutura do plano, como um calendário. As semanas são numeradas 1, 2, 3, ... Cada dia aparece no máximo uma vez por semana e tem uma ou mais sessões, com nomes diferentes. |
-| Prescrição | `do E sets S reps R load L rpe P;` | Executa o exercício `E`. Carga e RPE são opcionais; sem carga, assume-se o peso corporal. |
-| Descanso | `rest T;` | Pausa com duração numérica. |
+| Prescrição | `do E sets S reps R load L kg rpe P;` | Executa o exercício `E`. Carga e RPE são opcionais; sem carga, assume-se o peso corporal. A carga pode ter unidade, `kg` ou `lb` (por omissão, `kg`). |
+| Descanso | `rest T s;` | Pausa com duração numérica, em `s` ou `min` (por omissão, `s`). |
 | Estado | `var`, `const`, atribuição | Valores com nome. As variáveis podem mudar; as constantes têm valor conhecido antes de executar. |
 | Condição | `if (c) { ... } else { ... }` | Escolha entre dois caminhos, em geral com `last_rpe` ou `fatigue`. |
 | Repetição | `repeat N times { ... }` | Repete um bloco `N` vezes. |
@@ -156,26 +158,26 @@ program UpperLower {
             monday {
                 session "Lower" {
                     var back_off : float = squat_1rm * 0.65;
-                    do Squat sets 4 reps 5 load squat_1rm * 0.75 rpe 7;
-                    rest 180;
+                    do Squat sets 4 reps 5 load squat_1rm * 0.75 kg rpe 7;
+                    rest 3 min;
                     if (last_rpe > 9.0) {
                         back_off = back_off - 5.0;
                     } else {
                         back_off = back_off + 2.5;
                     }
-                    do Squat sets 2 reps 8 load back_off rpe 7;
-                    rest 120;
-                    do RomanianDeadlift sets 3 reps 8 load 90.0 rpe 7;
+                    do Squat sets 2 reps 8 load back_off kg rpe 7;
+                    rest 2 min;
+                    do RomanianDeadlift sets 3 reps 8 load 90.0 kg rpe 7;
                 }
             }
             thursday {
                 session "Upper" {
-                    do BenchPress sets 4 reps 6 load bench_1rm * 0.75 rpe 8;
-                    rest 150;
+                    do BenchPress sets 4 reps 6 load bench_1rm * 0.75 kg rpe 8;
+                    rest 150 s;
                     circuit rounds 3 {
-                        do Row sets 1 reps 10 load 60.0;
-                        do PullUp sets 1 reps 6 load 10.0;
-                        rest 90;
+                        do Row sets 1 reps 10 load 60.0 kg;
+                        do PullUp sets 1 reps 6 load 10.0 kg;
+                        rest 90 s;
                     }
                 }
             }
@@ -183,16 +185,16 @@ program UpperLower {
         week 2 {
             monday {
                 session "Lower" {
-                    do Squat sets 4 reps 5 load squat_1rm * 0.75 + 5.0 rpe 8;
-                    rest 180;
-                    do RomanianDeadlift sets 3 reps 8 load 95.0 rpe 7;
+                    do Squat sets 4 reps 5 load squat_1rm * 0.75 + 5.0 kg rpe 8;
+                    rest 3 min;
+                    do RomanianDeadlift sets 3 reps 8 load 95.0 kg rpe 7;
                 }
             }
             thursday {
                 session "Upper" {
                     repeat 4 times {
-                        do BenchPress sets 1 reps 6 load bench_1rm * 0.75 + 2.5 rpe 8;
-                        rest 150;
+                        do BenchPress sets 1 reps 6 load bench_1rm * 0.75 + 2.5 kg rpe 8;
+                        rest 150 s;
                     }
                 }
             }
@@ -227,13 +229,13 @@ program FullBody {
             monday {
                 session "Morning" {
                     repeat 3 times {
-                        do Squat sets 1 reps 8 load 60.0 rpe 7;
-                        rest 120;
+                        do Squat sets 1 reps 8 load 60.0 kg rpe 7;
+                        rest 2 min;
                     }
                 }
                 session "Evening" {
-                    do PullUp sets 3 reps 6 load 5.0;
-                    rest 90;
+                    do PullUp sets 3 reps 6 load 5.0 kg;
+                    rest 90 s;
                 }
             }
         }
@@ -260,6 +262,7 @@ A Tabela 3 mostra os tipos de elementos que a linguagem reconhece.
 | Palavra-chave | `program var const int float bool string exercise routine week session do sets reps load rpe rest if else repeat times circuit rounds and or not true false` |
 | `ID` | `[A-Za-z_][A-Za-z0-9_]*` |
 | `DAY` | `monday tuesday wednesday thursday friday saturday sunday` |
+| `UNIT` | `kg lb s min` (só depois do valor de `load` ou `rest`) |
 | `INT` | `[0-9]+` |
 | `FLOAT` | `[0-9]+\.[0-9]+` |
 | `STRING` | `"[^"\n]*"` |
@@ -304,9 +307,9 @@ block: "{" stmt* "}"
 
 assign: ID "=" expr ";"
 perform: "do" ID "sets" expr "reps" expr load? rpe? ";"
-load: "load" expr
+load: "load" expr UNIT?
 rpe: "rpe" expr
-rest: "rest" expr ";"
+rest: "rest" expr UNIT? ";"
 if_stmt: "if" "(" expr ")" block ("else" block)?
 repeat: "repeat" expr "times" block
 circuit: "circuit" "rounds" expr block
@@ -338,7 +341,7 @@ circuit: "circuit" "rounds" expr block
 
 *Listagem 4: Expressões, com a precedência definida por camadas.*
 
-Os terminais com nome (`EQ`, `PLUS`, `T_INT`, ...) são definidos pelo seu símbolo, por exemplo `EQ: "=="`.
+Os terminais com nome (`EQ`, `PLUS`, `T_INT`, ...) são definidos pelo seu símbolo, por exemplo `EQ: "=="`. As unidades são um só terminal, `UNIT: "kg" | "lb" | "s" | "min"`.
 
 ## 2.3 Decisões de desenho
 
@@ -378,6 +381,7 @@ A gramática do Capítulo 2 só verifica a **forma** de um programa. Não sabe, 
 | | Só variáveis podem receber um novo valor. `do` só aceita exercícios, e um exercício não é um valor. |
 | Tipos | O valor inicial ou atribuído tem o tipo da variável (um `int` serve onde se espera um `float`). |
 | | `sets` e `reps` são inteiros; `load`, `rpe` e `rest` são números. |
+| Unidades | A carga só aceita unidades de massa (`kg`, `lb`) e o descanso só unidades de tempo (`s`, `min`). |
 | | A condição de um `if` é `bool`; o número de repetições de `repeat` e `circuit` é inteiro. |
 | | Contas só com números, `and`/`or`/`not` só com `bool`, atributos de exercício são texto. |
 | | `<`, `<=`, `>`, `>=` exigem números; `==` e `!=` aceitam também dois valores do mesmo tipo. |
@@ -536,7 +540,7 @@ Exemplo, com `const a : int = 2; var b : float = a * 1.5;` num bloco:
 
 ## 3.4 Volume garantido
 
-O `vol` calcula o volume de treino. O volume de um `do` é `sets * reps * load` (sem `load`, usa-se 1). Conta só o que se sabe antes de executar, por isso é um **mínimo garantido**: valores que dependem de variáveis ou de `last_rpe` não entram. As suas equações estão aqui e em `liftplan/checker.py`, mas não em `docs/attribute_grammar.lark`.
+O `vol` calcula o volume de treino. O volume de um `do` é `sets * reps * load`, com a carga em kg (`lb` é convertido, 1 lb = 0.45359237 kg; sem `load`, usa-se 1). Conta só o que se sabe antes de executar, por isso é um **mínimo garantido**: valores que dependem de variáveis ou de `last_rpe` não entram. As suas equações estão aqui e em `liftplan/checker.py`, mas não em `docs/attribute_grammar.lark`.
 
 ```text
 perform.vol  = expr[1].cv * expr[2].cv * loadopt.cv
@@ -568,8 +572,8 @@ A gramática de atributos foi implementada em Python, com a biblioteca Lark (`li
 
 | Propriedade | Avaliação |
 |---|---|
-| Adequação ao domínio | Boa. As palavras da linguagem (`exercise`, `session`, `sets`, `reps`, `load`, `rpe`, `rest`) vêm do treino de força. Limitação: cargas e descansos não têm unidade. |
-| Legibilidade | Boa. Uma prescrição lê-se quase como uma frase (`do Squat sets 4 reps 5 load 100.0 rpe 7;`). Há chavetas, palavras-chave claras e comentários `//`. |
+| Adequação ao domínio | Boa. As palavras da linguagem (`exercise`, `session`, `sets`, `reps`, `load`, `rpe`, `rest`) vêm do treino de força, e cargas e descansos têm unidades (`kg`, `lb`, `s`, `min`). |
+| Legibilidade | Boa. Uma prescrição lê-se quase como uma frase (`do Squat sets 4 reps 5 load 100 kg rpe 7;`). Há chavetas, palavras-chave claras e comentários `//`. |
 | Facilidade de escrita | Razoável. Constantes, `repeat` e `circuit` evitam repetição, mas não se pode reutilizar uma sessão noutra semana. |
 | Simplicidade | Boa. Só há quatro tipos e 28 palavras-chave. Uma expressão pode ser usada em qualquer sítio que peça um valor. |
 | Fiabilidade | Boa. A verificação deteta erros de nomes, tipos, valores e estrutura (Tabela 5) e indica a linha de cada um. |
@@ -587,10 +591,48 @@ A gramática de atributos foi implementada em Python, com a biblioteca Lark (`li
 | Sem repetições | `var_decl` e `const_decl` são usadas em dois sítios, e `repeat` e `circuit` partilham a mesma forma. |
 | Modularidade | Três partes separadas: estrutura, instruções e expressões. Acrescentar um operador só mexe nas expressões. |
 | Sintaxe e semântica separadas | A gramática só define a forma. Declarações, tipos e repetições de dias ou sessões são verificados à parte (Capítulo 3), o que a mantém pequena. |
-| Palavras-chave | Reservadas sem afetar nomes parecidos: `reps_base` é um nome válido. |
+| Palavras-chave | Reservadas sem afetar nomes parecidos: `reps_base` é um nome válido. As unidades nem são reservadas: `s` ou `min` só são unidades logo a seguir ao valor de `load` ou `rest`, e noutros sítios são nomes normais. |
 
 *Tabela 8: Avaliação da qualidade da gramática.*
 
 ## 4.3 Limitações
 
-Faltam unidades nas cargas e nos descansos, não se podem reutilizar sessões, as chaves dos atributos de `exercise` não são validadas e o volume é só um mínimo, porque ignora valores conhecidos apenas na execução.
+Não se podem reutilizar sessões, as chaves dos atributos de `exercise` não são validadas e o volume é só um mínimo, porque ignora valores conhecidos apenas na execução.
+
+---
+
+# 5 Alterações à Linguagem (Parte II)
+
+Na Parte II, a linguagem foi melhorada para resolver algumas das limitações da Secção 4.3. Os programas da Parte I continuam válidos.
+
+## 5.1 Unidades
+
+A carga e o descanso podem ter unidade: `load 100 kg`, `load 225 lb`, `rest 90 s`, `rest 2 min`. Sem unidade, assume-se `kg` e `s`, como na Parte I.
+
+```text
+load: "load" expr UNIT?
+rest: "rest" expr UNIT? ";"
+UNIT: "kg" | "lb" | "s" | "min"
+```
+
+Decisões:
+
+- **A unidade aplica-se à expressão inteira.** Em `load squat_1rm * 0.75 kg` é o resultado que está em kg. Assim as unidades não entram no sistema de tipos e as expressões ficam iguais.
+- **Uma unidade errada é um erro semântico.** A gramática aceita qualquer unidade depois de qualquer valor. É a verificação semântica que exige uma unidade de massa na carga e uma de tempo no descanso, com uma mensagem clara (`rest needs a time unit (s, min), not kg`) em vez de um erro de sintaxe.
+- **As unidades não são palavras reservadas.** O Lark usa um analisador léxico contextual: só aceita `UNIT` onde a gramática o espera, logo a seguir ao valor de `load` ou `rest`. Noutros sítios, `s`, `min`, `kg` e `lb` continuam a ser nomes válidos.
+- **O volume é sempre em kg.** As cargas em `lb` são convertidas (1 lb = 0.45359237 kg). Nos descansos, 1 min = 60 s; por agora, a duração do descanso ainda não entra em nenhuma métrica.
+
+Na gramática de atributos (`docs/attribute_grammar.lark`), um novo não-terminal `unitopt` sintetiza a unidade (`unit`), e `loadopt` e `rest` verificam-na:
+
+```text
+loadopt : "load" expr unitopt
+ER { loadopt.cv    = expr.cv * factor(MASS, unitopt.unit) if expr.cv is not None else None;
+     loadopt.valid = expr.valid and numeric(expr.type)
+                     and (unitopt.unit is None or unitopt.unit in MASS); }
+
+rest : "rest" expr unitopt ";"
+ER { rest.valid = expr.valid and numeric(expr.type)
+                  and (unitopt.unit is None or unitopt.unit in TIME); }
+```
+
+Testes: `tests/test_units.py`.

@@ -8,6 +8,10 @@ ERR = "error"
 NUMERIC = ("int", "float")
 Entry = namedtuple("Entry", "type kind cv")   # kind: var | const | builtin | exercise
 
+# factor to the base unit; a value without a unit is already in the base unit
+MASS_UNITS = {"kg": 1, "lb": 0.45359237}         # load (and volume) in kg
+TIME_UNITS = {"s": 1, "min": 60}                 # rest in seconds
+
 class Env:
     """Symbol table: a stack of scopes (static, nested scoping)."""
     def __init__(self):
@@ -60,6 +64,23 @@ class Checker(Interpreter):
     def expect_numeric(self, node, t, what):
         if t not in NUMERIC and t != ERR:
             self.err(node, f"{what} must be numeric")
+
+    def quantity(self, tree, units, kind):
+        """Check a `load` or `rest` node (expr UNIT?): the value is numeric and
+        the unit, if any, is one of `units`. Returns the value converted to the
+        base unit, or None if it is not known before execution."""
+        expr, *unit = tree.children
+        t, cv = self.visit(expr)
+        self.expect_numeric(tree, t, tree.data)
+        factor = 1
+        if unit:
+            u = str(unit[0])
+            if u in units:
+                factor = units[u]
+            else:
+                self.err(unit[0], f"{tree.data} needs a {kind} unit "
+                                  f"({', '.join(units)}), not {u}")
+        return cv * factor if cv is not None else None
 
     # ---- program and declarations --------------------------------------
     def start(self, tree):
@@ -175,12 +196,11 @@ class Checker(Interpreter):
                 break
         load_cv, rpe_cv = 1, None                       # no load = bodyweight, factor 1
         for opt in opts:
-            t, cv = self.visit(opt.children[0])
-            self.expect_numeric(opt, t, opt.data)
             if opt.data == "load":
-                load_cv = cv
+                load_cv = self.quantity(opt, MASS_UNITS, "mass")
             else:
-                rpe_cv = cv
+                t, rpe_cv = self.visit(opt.children[0])
+                self.expect_numeric(opt, t, "rpe")
         if rpe_cv is not None and not 1 <= rpe_cv <= 10:
             self.err(name, f"rpe {rpe_cv} out of range [1, 10]")
         if None in (scv, rcv, load_cv):
@@ -188,8 +208,7 @@ class Checker(Interpreter):
         return scv * rcv * load_cv
 
     def rest(self, tree):
-        t, _ = self.visit(tree.children[0])
-        self.expect_numeric(tree, t, "rest duration")
+        self.quantity(tree, TIME_UNITS, "time")
         return 0
 
     def if_stmt(self, tree):

@@ -10,8 +10,8 @@ program Bad {
                     last_rpe = 7.0;
                 }
             }
-            monday { session "Core" { rest 30; } }
+            monday { session "Core" { rest 30 kg; } }
         }
-        week 3 { tuesday { session "Core" { rest 60; } } }
+        week 3 { tuesday { session "Core" { rest 1 min; } } }
     }
 }

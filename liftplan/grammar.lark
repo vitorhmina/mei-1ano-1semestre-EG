@@ -22,9 +22,9 @@ block: "{" stmt* "}"
 
 assign: ID "=" expr ";"
 perform: "do" ID "sets" expr "reps" expr load? rpe? ";"
-load: "load" expr
+load: "load" expr UNIT?
 rpe: "rpe" expr
-rest: "rest" expr ";"
+rest: "rest" expr UNIT? ";"
 if_stmt: "if" "(" expr ")" block ("else" block)?
 repeat: "repeat" expr "times" block
 circuit: "circuit" "rounds" expr block
@@ -68,6 +68,10 @@ T_INT: "int"
 T_FLOAT: "float"
 T_BOOL: "bool"
 T_STRING: "string"
+
+// units are only recognised after a load or rest value (contextual lexer),
+// so kg, lb, s and min stay valid identifiers everywhere else
+UNIT: "kg" | "lb" | "s" | "min"
 
 FLOAT.2: /[0-9]+\.[0-9]+/
 INT: /[0-9]+/

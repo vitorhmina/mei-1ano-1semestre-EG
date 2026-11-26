@@ -7,13 +7,13 @@ program FullBody {
             monday {
                 session "Morning" {
                     repeat 3 times {
-                        do Squat sets 1 reps 8 load 60.0 rpe 7;
-                        rest 120;
+                        do Squat sets 1 reps 8 load 60.0 kg rpe 7;
+                        rest 2 min;
                     }
                 }
                 session "Evening" {
-                    do PullUp sets 3 reps 6 load 5.0;
-                    rest 90;
+                    do PullUp sets 3 reps 6 load 5.0 kg;
+                    rest 90 s;
                 }
             }
         }

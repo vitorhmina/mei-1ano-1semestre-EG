@@ -11,7 +11,7 @@ Legenda: ⭐ escolhido (a fazer) · *(opcional)* só se houver tempo
 ## 0. Melhorias da Fase 1 (permitidas pelo professor)
 
 **Linguagem**
-- [ ] ⭐ Unidades nas cargas e descansos (`load 100 kg`, `rest 90 s`, `rest 2 min`) e verificação de unidades erradas (limitação 4.3)
+- [x] ⭐ Unidades nas cargas e descansos (`load 100 kg`, `rest 90 s`, `rest 2 min`) e verificação de unidades erradas (limitação 4.3)
 - [ ] ⭐ Validar as chaves dos atributos de `exercise` (`category`, `equipment`, `muscle`) e os valores permitidos (limitação 4.3)
 - [ ] ⭐ Volume como intervalo [mín, máx] em vez de só mínimo (limitação 4.3, feito no ponto 2)
 - [ ] *(opcional)* Sessões reutilizáveis: `template Push(load: float) { ... }` + `use Push(80.0);` (limitação 4.3; mexe em âmbitos e na gramática de atributos)

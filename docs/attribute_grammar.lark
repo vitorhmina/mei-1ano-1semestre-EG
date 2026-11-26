@@ -21,6 +21,8 @@ ag_grammar = r"""
 //   4. a *known* rpe is in [1, 10]; division by a *constant* zero
 //   5. weeks numbered 1, 2, 3, ...; a day appears once per week;
 //      session names are unique within a day
+//   6. units: a load takes a mass unit (kg, lb), a rest a time unit (s, min);
+//      without a unit the base unit (kg, s) is assumed
 //
 // DELIBERATELY NOT CHECKED
 //   - values that depend on variables or on last_rpe / fatigue (only
@@ -83,6 +85,7 @@ SA(assign, perform, rest, if_stmt, repeat, circuit) { valid : bool }
 
 IA(loadopt, rpeopt) { env_in : list }
 SA(loadopt, rpeopt) { cv : any, valid : bool }
+SA(unitopt)         { unit : str }            // None when no unit is written
 
 IA(expr, or_e, and_e, not_e, rel_e, add_e, mul_e, unary_e, atom) { env_in : list }
 SA(expr, or_e, and_e, not_e, rel_e, add_e, mul_e, unary_e, atom) { type : str, cv : any, valid : bool }
@@ -354,13 +357,16 @@ ER {
                      and loadopt.valid and rpeopt.valid;
 }
 
-// load only has to be numeric (int or float); no sign or unit is checked.
-// cv is passed up because the volume uses it.
-loadopt : "load" expr
+// load must be numeric (int or float) and its unit, if given, a mass unit.
+// cv is passed up in kg because the volume uses it; no sign is checked.
+//   MASS = {"kg": 1, "lb": 0.45359237}     TIME = {"s": 1, "min": 60}
+loadopt : "load" expr unitopt
 ER {
     expr.env_in    = loadopt.env_in;
-    loadopt.cv     = expr.cv;
-    loadopt.valid  = expr.valid and numeric(expr.type);
+    loadopt.cv     = expr.cv * factor(MASS, unitopt.unit)
+                     if expr.cv is not None else None;
+    loadopt.valid  = expr.valid and numeric(expr.type)
+                     and (unitopt.unit is None or unitopt.unit in MASS);
 }
 |
 ER {
@@ -384,11 +390,20 @@ ER {
     rpeopt.valid = True;
 }
 
-rest : "rest" expr ";"
+rest : "rest" expr unitopt ";"
 ER {
     expr.env_in = rest.env_in;
-    rest.valid  = expr.valid and numeric(expr.type);   // numeric only: no unit, no sign
+    rest.valid  = expr.valid and numeric(expr.type)    // no sign is checked
+                  and (unitopt.unit is None or unitopt.unit in TIME);
 }
+
+// The grammar accepts any unit after any value; which unit fits is semantic,
+// so `rest 90 kg` is reported as a unit error, not a syntax error.
+// factor(U, u) = U[u] if u is not None else 1
+unitopt : UNIT
+ER { unitopt.unit = str(UNIT); }
+|
+ER { unitopt.unit = None; }
 
 // The condition must be bool. Each block opens its own scope, so a name
 // declared in one branch is not visible in the other. Two productions

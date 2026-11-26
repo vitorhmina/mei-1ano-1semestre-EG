@@ -27,5 +27,6 @@ def test_invalid_example_reports_every_error():
         "line 9: cannot initialise int 'x' with string",
         "line 10: 'last_rpe' is a builtin and cannot be assigned",
         "line 13: duplicate day monday in week 1",
+        "line 13: rest needs a time unit (s, min), not kg",
         "line 15: week 3 out of sequence (expected 2)",
     ]
