@@ -6,8 +6,12 @@ Commands:
             and print its metrics
     analyze static analyses: volume range [min, max] per session, week and
             program
+    export  transformation to iCalendar (.ics), for Google Calendar & co.
+    from-ics
+            rebuild the LiftPlan program from an exported calendar
 """
 import argparse
+from datetime import date, datetime
 import os
 import sys
 
@@ -15,6 +19,7 @@ from lark.exceptions import UnexpectedInput
 
 from .cfg import build_cfg, metrics_table, to_dot, write_graph
 from .checker import check_tree, parser
+from .ical import first_monday, from_ics, to_ics
 from .volume import BUILTINS, report_table, volume_ranges
 
 
@@ -78,6 +83,43 @@ def cmd_analyze(args):
     print(report_table(report))
 
 
+def cmd_export(args):
+    source, tree, _ = load(args.file)
+    start = first_monday(args.start or date.today())
+    text = to_ics(source, tree, start, at=args.time, duration=args.duration)
+    if args.output:
+        os.makedirs(os.path.dirname(args.output) or ".", exist_ok=True)
+        with open(args.output, "w", encoding="utf-8", newline="") as f:
+            f.write(text)
+        n = text.count("BEGIN:VEVENT")
+        print(f"{n} sessions written to {args.output} (week 1 starts on {start:%A %Y-%m-%d})")
+    else:
+        sys.stdout.write(text)
+
+
+def cmd_from_ics(args):
+    try:
+        with open(args.file, encoding="utf-8", newline="") as f:
+            source = from_ics(f.read())
+    except (OSError, KeyError, ValueError) as e:
+        print(f"{args.file}: not a calendar exported by LiftPlan ({e})", file=sys.stderr)
+        raise Failed
+    if args.output:
+        with open(args.output, "w", encoding="utf-8") as f:
+            f.write(source)
+        print(f"program written to {args.output}")
+    else:
+        sys.stdout.write(source)
+
+
+def iso_date(text):
+    return datetime.strptime(text, "%Y-%m-%d").date()
+
+
+def clock(text):
+    return datetime.strptime(text, "%H:%M").time()
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="liftplan", description="LiftPlan toolchain")
     sub = ap.add_subparsers(dest="command", required=True)
@@ -96,6 +138,23 @@ def main(argv=None):
     p = sub.add_parser("analyze", help="static analyses (volume range)")
     p.add_argument("file", help="LiftPlan program (.lp)")
     p.set_defaults(run=cmd_analyze)
+
+    p = sub.add_parser("export", help="calendar (.ics) for Google Calendar, Outlook, ...")
+    p.add_argument("file", help="LiftPlan program (.lp)")
+    p.add_argument("-o", "--output", help="output .ics file (default: stdout)")
+    p.add_argument("--start", type=iso_date, metavar="YYYY-MM-DD",
+                   help="first day of week 1, moved to the next monday if needed "
+                        "(default: the next monday)")
+    p.add_argument("--time", type=clock, metavar="HH:MM",
+                   help="start time of the sessions (default: all-day events)")
+    p.add_argument("--duration", type=int, default=60, metavar="MIN",
+                   help="length of a timed session in minutes (default: 60)")
+    p.set_defaults(run=cmd_export)
+
+    p = sub.add_parser("from-ics", help="rebuild the program from an exported calendar")
+    p.add_argument("file", help="calendar made by 'export' (.ics)")
+    p.add_argument("-o", "--output", help="output .lp file (default: stdout)")
+    p.set_defaults(run=cmd_from_ics)
 
     args = ap.parse_args(argv)
     try:

@@ -4,7 +4,7 @@
 
 Legenda: ⭐ escolhido (a fazer) · *(opcional)* só se houver tempo
 
-**Ordem de trabalho:** AST → CFG → def-use → intervalo de volume → desenrolar ciclos → exportação → CLI/HTML → relatório
+**Ordem de trabalho:** AST → CFG → def-use → intervalo de volume → exportação para calendário → CLI/HTML → relatório
 
 ---
 
@@ -59,13 +59,15 @@ Legenda: ⭐ escolhido (a fazer) · *(opcional)* só se houver tempo
 
 ## 3. Transformações (pelo menos uma)
 
-- [ ] ⭐ Desenrolar `repeat`/`circuit` + constant folding → sessão "plana" (`.lp` → `.lp`)
-  - [ ] Evidência: o volume antes e depois é igual; o resultado volta a passar no verificador semântico; testes
-- [ ] ⭐ Exportação para folha de treino (Markdown / HTML) por semana
+- [x] ⭐ Exportação para calendário iCalendar (`.ics`): uma sessão = um evento, com a ficha de treino na descrição (Google Calendar, Outlook, Apple)
+  - [x] Evidência: `from-ics` reconstrói o programa a partir das datas dos eventos; mesma árvore e mesmos intervalos de volume; testes
+- [ ] *(opcional)* Desenrolar `repeat`/`circuit` + constant folding → sessão "plana" (`.lp` → `.lp`)
+- [ ] *(opcional)* Folha de treino por semana em Markdown / HTML (reutiliza a ficha da exportação)
+- [ ] *(opcional)* Estimar a duração de cada sessão (séries + descansos) em vez de `--duration` fixo
 - [ ] *(opcional)* Geração automática de semana de deload (−40% volume a cada N semanas), de `.lp` para `.lp`
 - [ ] *(opcional)* Pretty-printer/formatador: `format(format(x)) == format(x)` e o AST mantém-se igual
 - [ ] *(opcional)* Tradução para Python que simula o plano com valores dados de `last_rpe`/`fatigue`
-- [ ] ⭐ Explicar no relatório o propósito, a abordagem e a evidência de que o significado é preservado
+- [x] ⭐ Explicar no relatório o propósito, a abordagem e a evidência de que o significado é preservado (Secção 7.1)
 
 ---
 
@@ -74,7 +76,8 @@ Legenda: ⭐ escolhido (a fazer) · *(opcional)* só se houver tempo
 - [x] CLI base: `python -m liftplan check ficheiro.lp`
 - [x] Comando `cfg`: `python -m liftplan cfg ficheiro.lp -o out/x.dot`
 - [x] Comando `analyze` (intervalo de volume)
-- [ ] ⭐ Restantes comandos: `transform | export`
+- [x] Comandos `export` e `from-ics` (calendário)
+- [ ] *(opcional)* Comando `transform` se houver outra transformação
 - [x] Renderização automática do CFG para SVG/PNG/PDF (`-o x.svg`; encontra o Graphviz mesmo fora do PATH)
 - [ ] ⭐ Relatório HTML por programa: CFG, volumes, avisos e folha de treino (para a demo)
 - [ ] *(opcional)* Notebook Jupyter que percorre o pipeline passo a passo

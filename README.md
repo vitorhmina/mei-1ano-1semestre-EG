@@ -82,6 +82,16 @@ Strength / week 2 (total)                   6340.0      6340.0
 whole program                              15756.0     15876.0
 ```
 
+Exportação para calendário (`.ics`), para importar no Google Calendar, Outlook ou Apple Calendar (Secção 7.1):
+
+```bash
+python -m liftplan export examples/valid.lp -o out/valid.ics --start 2026-12-07
+python -m liftplan export examples/valid.lp -o out/valid.ics --time 18:00 --duration 75
+python -m liftplan from-ics out/valid.ics          # reconstrói o programa a partir do calendário
+```
+
+No Google Calendar: *Definições → Importar e exportar → Importar*, e escolher o ficheiro `.ics`.
+
 Testes: `python -m pytest`
 
 ### Estrutura do repositório
@@ -93,6 +103,7 @@ liftplan/                 pacote Python
   calendar.py             ordem de execução: declarações globais e sessões pelo calendário
   cfg.py                  grafo de fluxo de controlo (CFG), métricas e DOT
   volume.py               análise estática: intervalo de volume (interpretação abstrata)
+  ical.py                 transformação: exportação para iCalendar (.ics) e reconstrução
   __main__.py             interface de linha de comandos
 examples/                 programas LiftPlan (.lp) válidos e inválidos
 tests/                    testes (pytest)
@@ -128,6 +139,8 @@ TODO.md                   o que falta fazer na Parte II
    - 5.1 Unidades
 6. Análise Estática
    - 6.1 Intervalo de volume
+7. Transformação
+   - 7.1 Exportação para calendário (iCalendar)
 
 ---
 
@@ -701,3 +714,49 @@ Como a LiftPlan é estruturada (não há saltos) e todos os ciclos têm contagem
 - A condição de um `if` não restringe as variáveis dentro do ramo: em `if (x > 5) { ... }`, `x` continua com o intervalo todo.
 - Ciclos com mais de 1000 voltas não são desenrolados. As variáveis que mudam no corpo passam a "qualquer valor", e o máximo pode ficar infinito (`inf`).
 - Os limites de `last_rpe` e `fatigue` são uma escolha; outros limites dariam outros intervalos.
+
+---
+
+# 7 Transformação
+
+## 7.1 Exportação para calendário (iCalendar)
+
+**Propósito.** Um plano de treino é usado no dia a dia, e o sítio natural para o consultar é o calendário do telemóvel. Esta transformação converte um programa LiftPlan num ficheiro **iCalendar** (`.ics`, RFC 5545), o formato que o Google Calendar, o Apple Calendar e o Outlook importam. Cada sessão passa a ser um evento no seu dia, com a ficha de treino na descrição.
+
+**Abordagem** (`liftplan/ical.py`, comando `export`):
+
+- **Datas.** `--start` indica a semana 1 (se não for segunda-feira, passa para a segunda-feira seguinte). A sessão da semana `w` no dia `d` fica em `início + 7(w − 1) + d` dias. As rotinas sucedem-se: uma rotina começa na segunda-feira a seguir à última semana da anterior. É a ordem do calendário do CFG (`liftplan/calendar.py`).
+- **Eventos.** Por omissão, de dia inteiro. Com `--time 18:00 --duration 75`, ficam com hora, e as sessões do mesmo dia ficam seguidas. O `UID` de cada evento é estável (programa, rotina, semana, dia, sessão), por isso importar de novo atualiza os eventos em vez de os duplicar.
+- **Ficha de treino.** A descrição escreve cada instrução por palavras e usa os valores da análise de volume (Secção 6.1). Um valor conhecido aparece como número (`Squat: 4 x 5 @ 105 kg, RPE 7`). Um valor que muda aparece com o seu intervalo (`Squat: 2 x 8 @ back_off (86-93.5 kg)`). As condições ficam como instruções para o atleta (`If last_rpe > 9.0:` / `Otherwise:`). Os ciclos ficam como rondas (`Circuit, 3 rounds:`). Um ramo que nunca corre (condição sempre falsa, `repeat 0 times`) não aparece. O cabeçalho mostra o intervalo de volume da sessão.
+
+```text
+UpperLower: Strength, week 1, Monday
+Volume: 5636-5756 kg
+
+back_off = squat_1rm * 0.65  [91]
+Squat: 4 x 5 @ 105 kg, RPE 7
+Rest 3 min
+If last_rpe > 9.0:
+    back_off = back_off - 5.0  [86]
+Otherwise:
+    back_off = back_off + 2.5  [93.5]
+Squat: 2 x 8 @ back_off (86-93.5 kg), RPE 7
+Rest 2 min
+RomanianDeadlift: 3 x 8 @ 90 kg, RPE 7
+```
+
+*Listagem 8: Descrição do evento da sessão "Lower" da semana 1 (`examples/valid.lp`).*
+
+**Evidência de que o significado se mantém.** Além da ficha legível, o calendário guarda o próprio programa em propriedades `X-LIFTPLAN-*`, que o RFC 5545 permite e que as aplicações ignoram: o nome do programa, a data de início, as declarações globais e de exercícios (com a sua posição entre as rotinas) e, em cada evento, a rotina, o nome da sessão e o código da sessão. A função inversa, `from_ics` (comando `from-ics`), reconstrói um programa LiftPlan a partir do calendário. A **semana e o dia de cada sessão vêm da data do evento**, e não de uma cópia, por isso a reconstrução também verifica as datas. Os testes (`tests/test_ical.py`) mostram, para todos os exemplos, com eventos de dia inteiro e com hora:
+
+1. o programa reconstruído passa na verificação semântica;
+2. tem a mesma árvore sintática que o original, comparada pela ordem de execução: declarações e sessões pela ordem do calendário, com rotina, semana, dia, nome e bloco, e ainda o catálogo de exercícios;
+3. tem os mesmos intervalos de volume por sessão.
+
+A ficha de treino tem testes próprios (o texto exato de uma sessão, ramos mortos omitidos, ciclos como rondas), e o ficheiro é validado contra o formato: linhas com CRLF e no máximo 75 octetos (dobradas sem partir caracteres UTF-8), texto escapado, `UID` únicos e as propriedades obrigatórias em cada evento.
+
+**Limitações.**
+
+- As horas são "flutuantes" (sem fuso horário): a aplicação usa o fuso do calendário. A duração é fixa (`--duration`), e não estimada a partir das séries e dos descansos.
+- O que depende de `last_rpe` e `fatigue` só se sabe durante o treino, por isso fica como instrução condicional e não como valor.
+- A reconstrução só funciona com o ficheiro gerado por `export`. As aplicações de calendário descartam as propriedades `X-LIFTPLAN-*` quando exportam de novo.
