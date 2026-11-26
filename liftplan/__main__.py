@@ -93,8 +93,9 @@ def cmd_export(args):
             f.write(text)
         n = text.count("BEGIN:VEVENT")
         print(f"{n} sessions written to {args.output} (week 1 starts on {start:%A %Y-%m-%d})")
-    else:
-        sys.stdout.write(text)
+    else:                                   # bytes: keep CRLF as is on Windows
+        sys.stdout.flush()
+        sys.stdout.buffer.write(text.encode("utf-8"))
 
 
 def cmd_from_ics(args):

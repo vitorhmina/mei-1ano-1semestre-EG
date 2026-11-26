@@ -10,7 +10,7 @@ from liftplan.calendar import Decl, execution_order
 from liftplan.ical import escape, fold, from_ics, read_ics, to_ics, unescape
 
 EXAMPLES = Path(__file__).resolve().parent.parent / "examples"
-VALID = ["valid.lp", "valid2.lp", "control.lp"]
+VALID = ["gym_split.lp", "home_workout.lp", "leg_day.lp"]
 WED = date(2026, 12, 2)                              # week 1 then starts on monday 7
 STAMP = datetime(2026, 11, 26, tzinfo=timezone.utc)
 
@@ -71,24 +71,28 @@ def test_round_trip_keeps_several_routines_and_declarations_in_place():
 
 # ---- dates ---------------------------------------------------------------------
 def test_sessions_land_on_their_week_and_weekday():
-    got = [(e["SUMMARY"], e["DTSTART"]) for e in events(export(example("valid.lp")))]
-    assert got == [("Lower (Strength - week 1)", "20261207"), ("Upper (Strength - week 1)", "20261210"),
-                   ("Lower (Strength - week 2)", "20261214"), ("Upper (Strength - week 2)", "20261217")]
+    got = [(e["SUMMARY"], e["DTSTART"]) for e in events(export(example("gym_split.lp")))]
+    assert got == [("Chest & Triceps (Gym - week 1)", "20261207"),
+                   ("Back & Biceps (Gym - week 1)", "20261209"),
+                   ("Legs & Shoulders (Gym - week 1)", "20261211"),
+                   ("Chest & Triceps (Gym - week 2)", "20261214"),
+                   ("Back & Biceps (Gym - week 2)", "20261216"),
+                   ("Legs & Shoulders (Gym - week 2)", "20261218")]
 
 
 def test_all_day_events_end_the_next_day():
-    (e, *_) = events(export(example("valid.lp")))
+    (e, *_) = events(export(example("gym_split.lp")))
     assert (e["DTSTART"], e["DTEND"]) == ("20261207", "20261208")
 
 
 def test_a_monday_start_is_kept():
-    (e, *_) = events(export(example("valid.lp"), start=date(2026, 12, 14)))
+    (e, *_) = events(export(example("gym_split.lp"), start=date(2026, 12, 14)))
     assert e["DTSTART"] == "20261214"
 
 
 def test_timed_sessions_on_the_same_day_follow_each_other():
     got = [(e["DTSTART"], e["DTEND"])
-           for e in events(export(example("valid2.lp"), at=time(7, 30), duration=45))]
+           for e in events(export(example("home_workout.lp"), at=time(7, 30), duration=45))]
     assert got == [("20261207T073000", "20261207T081500"), ("20261207T081500", "20261207T090000")]
 
 
@@ -101,22 +105,24 @@ def test_a_routine_starts_after_the_previous_one():
 
 # ---- the training sheet -----------------------------------------------------
 def test_every_prescription_is_on_the_sheet_with_known_values():
-    sheet = events(export(example("valid.lp")))[0]["DESCRIPTION"]
+    sheet = events(export(example("gym_split.lp")))[0]["DESCRIPTION"]
     assert sheet.splitlines() == [
-        "UpperLower: Strength, week 1, Monday",
-        "Volume: 5636-5756 kg",
+        "MyGymPlan: Gym, week 1, Monday",
+        "Volume: 3420 kg",
         "",
-        "back_off = squat_1rm * 0.65  [91]",
-        "Squat: 4 x 5 @ 105 kg, RPE 7",
-        "Rest 3 min",
-        "If last_rpe > 9.0:",
-        "    back_off = back_off - 5.0  [86]",
-        "Otherwise:",
-        "    back_off = back_off + 2.5  [93.5]",
-        "Squat: 2 x 8 @ back_off (86-93.5 kg), RPE 7",
+        "BenchPress: 4 x 8 @ 60 kg, RPE 8",
+        "If last_rpe <= 7.0:",
+        "    bench = bench + 2.5  [62.5]",
         "Rest 2 min",
-        "RomanianDeadlift: 3 x 8 @ 90 kg, RPE 7",
+        "InclineDbPress: 3 x 10 @ 20 kg",
+        "Rest 90 s",
+        "TricepPushdown: 3 x 12 @ 25 kg",
     ]
+
+
+def test_a_weight_that_may_have_gone_up_shows_its_range():
+    sheet = events(export(example("gym_split.lp")))[3]["DESCRIPTION"]
+    assert "BenchPress: 4 x 8 @ bench (60-62.5 kg), RPE 8" in sheet.splitlines()
 
 
 def test_loops_are_kept_as_rounds():

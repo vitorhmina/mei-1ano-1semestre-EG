@@ -9,7 +9,7 @@ from liftplan import check, parser, volume_ranges
 from liftplan.volume import LIMIT, Interval, VolumeAnalysis
 
 EXAMPLES = Path(__file__).resolve().parent.parent / "examples"
-VALID = ["valid.lp", "valid2.lp", "control.lp"]
+VALID = ["gym_split.lp", "home_workout.lp", "leg_day.lp"]
 
 
 def example(name):
@@ -34,21 +34,23 @@ def bounds(v):
 
 # ---- the examples ----------------------------------------------------------
 def test_valid_example_ranges():
-    r = analyse(example("valid.lp"))
+    r = analyse(example("gym_split.lp"))
     assert [bounds(s.volume) for s in r.sessions] == [
-        (5636, 5756),        # back_off is 91 - 5 or 91 + 2.5: 2*8*[86, 93.5]
-        (3780, 3780), (4480, 4480), (1860, 1860)]
+        (3420, 3420), (3782, 3782), (7136, 7136),
+        (3480, 3560),        # bench is 60 or, if week 1 felt easy, 62.5: 4*8*[60, 62.5]
+        (3957, 3957),
+        (7496, 7656)]        # squat is 70 or 75: 4*8*[70, 75]
     assert {k: bounds(v) for k, v in r.weeks().items()} == {
-        ("Strength", 1): (9416, 9536), ("Strength", 2): (6340, 6340)}
-    assert bounds(r.total) == (15756, 15876)
+        ("Gym", 1): (14338, 14338), ("Gym", 2): (14933, 15173)}
+    assert bounds(r.total) == (29271, 29511)
 
 
 def test_control_example_range_is_exact():
-    (s,) = analyse(example("control.lp")).sessions
-    # min: deload (load 96) and the load drops 5 after every set
-    # max: no deload, load rises 2.5 after every set, plus the circuit (2 * 202)
-    assert s.volume.lo == 3 * (96 + 91 + 86)
-    assert s.volume.hi == 3 * (120 + 122.5 + 125) + 2 * (10 * 20 + 2 * 1)
+    (s,) = analyse(example("leg_day.lp")).sessions
+    # min: tired (weight 80) and the weight drops 5 after every set
+    # max: not tired, weight rises 2.5 after every set, plus the circuit (2 * 1300)
+    assert s.volume.lo == 8 * (80 + 75 + 70)
+    assert s.volume.hi == 8 * (100 + 102.5 + 105) + 2 * (10 * 10 + 2 * 15 * 40)
 
 
 @pytest.mark.parametrize("name", VALID)

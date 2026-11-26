@@ -8,7 +8,7 @@ from liftplan import build_cfg, check
 from liftplan.cfg import metrics, to_dot
 
 EXAMPLES = Path(__file__).resolve().parent.parent / "examples"
-VALID = ["valid.lp", "valid2.lp", "control.lp"]
+VALID = ["gym_split.lp", "home_workout.lp", "leg_day.lp"]
 
 
 def example(name):
@@ -80,13 +80,14 @@ def frames(dot):
 
 
 @pytest.mark.parametrize("name, expected", [
-    ("valid.lp", [(1, "routine Strength"),
-                  (2, "week 1"), (3, "monday"), (4, r'session \"Lower\"'),
-                                 (3, "thursday"), (4, r'session \"Upper\"'),
-                  (2, "week 2"), (3, "monday"), (4, r'session \"Lower\"'),
-                                 (3, "thursday"), (4, r'session \"Upper\"')]),
-    ("valid2.lp", [(1, "routine Basics"), (2, "week 1"), (3, "monday"),
-                   (4, r'session \"Morning\"'), (4, r'session \"Evening\"')]),
+    ("gym_split.lp", [(1, "routine Gym")] + [
+        frame for week in (1, 2) for frame in [
+            (2, f"week {week}"),
+            (3, "monday"), (4, r'session \"Chest & Triceps\"'),
+            (3, "wednesday"), (4, r'session \"Back & Biceps\"'),
+            (3, "friday"), (4, r'session \"Legs & Shoulders\"')]]),
+    ("home_workout.lp", [(1, "routine Home"), (2, "week 1"), (3, "monday"),
+                      (4, r'session \"Before Work\"'), (4, r'session \"After Work\"')]),
 ])
 def test_dot_frames_nest_routine_week_day_session(name, expected):
     src = example(name)
@@ -95,7 +96,7 @@ def test_dot_frames_nest_routine_week_day_session(name, expected):
 
 # ---- the control-flow example -------------------------------------------
 def test_control_example_shape():
-    cfg = build_cfg(example("control.lp"))
+    cfg = build_cfg(example("leg_day.lp"))
     (s,) = cfg.sessions
     assert metrics(cfg, s) == (16, 21, 6, 7)
     kinds = Counter(cfg.nodes[i].kind for i in s.nodes)
@@ -107,7 +108,7 @@ def test_control_example_shape():
 
 
 def test_global_declarations_run_before_the_first_session():
-    cfg = build_cfg(example("control.lp"))
+    cfg = build_cfg(example("leg_day.lp"))
     (first,) = [e.dst for e in cfg.edges if e.src == cfg.start]
     block = cfg.nodes[first]
     assert block.kind == "block" and block.session is None

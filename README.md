@@ -22,22 +22,24 @@ Requer Python 3.8+.
 
 ```bash
 pip install -r requirements.txt
-python -m liftplan check examples/valid.lp
+python -m liftplan check examples/gym_split.lp
 ```
 
 ```text
 OK - no semantic errors
-  week 1, monday, session 'Lower': guaranteed volume 4260.0
-  week 1, thursday, session 'Upper': guaranteed volume 3780.0
-  week 2, monday, session 'Lower': guaranteed volume 4480.0
-  week 2, thursday, session 'Upper': guaranteed volume 1860.0
-  program total: 14380.0
+  week 1, monday, session 'Chest & Triceps': guaranteed volume 1500.0
+  week 1, wednesday, session 'Back & Biceps': guaranteed volume 3782.0
+  week 1, friday, session 'Legs & Shoulders': guaranteed volume 4896.0
+  week 2, monday, session 'Chest & Triceps': guaranteed volume 1560.0
+  week 2, wednesday, session 'Back & Biceps': guaranteed volume 3957.0
+  week 2, friday, session 'Legs & Shoulders': guaranteed volume 5256.0
+  program total: 20951.0
 ```
 
 Um programa com erros termina com código 1 e lista os erros por linha:
 
 ```bash
-python -m liftplan check examples/invalid.lp
+python -m liftplan check examples/first_draft.lp
 ```
 
 ```text
@@ -49,45 +51,47 @@ line 8: rpe 15 out of range [1, 10]
 Grafo de fluxo de controlo (CFG) em DOT, com as métricas de cada sessão:
 
 ```bash
-python -m liftplan cfg examples/control.lp -o out/control.dot
+python -m liftplan cfg examples/leg_day.lp -o out/leg_day.dot
 ```
 
 ```text
-session                               N    E  dec    M
-Block / week 1 / tuesday / "Pull"    16   21    6    7
-whole program                        19   24    6    7
+session                                       N    E  dec    M
+Saturdays / week 1 / saturday / "Leg Day"    16   21    6    7
+whole program                                19   24    6    7
 ```
 
-Com o [Graphviz](https://graphviz.org/) instalado, `-o out/control.svg` (ou `.png`, `.pdf`) desenha logo o grafo. Sem `-o`, o DOT vai para o ecrã.
+Com o [Graphviz](https://graphviz.org/) instalado, `-o out/leg_day.svg` (ou `.png`, `.pdf`) desenha logo o grafo. Sem `-o`, o DOT vai para o ecrã.
 
 Intervalo de volume [mín, máx] de cada sessão, semana e do programa, sobre todos os caminhos de execução (Secção 6.1):
 
 ```bash
-python -m liftplan analyze examples/valid.lp
+python -m liftplan analyze examples/gym_split.lp
 ```
 
 ```text
 Volume range [min, max] in kg, over every execution path
 (assuming last_rpe in [1.0, 10.0], fatigue in [0, 10])
 
-                                               min         max
-Strength / week 1 / monday / "Lower"        5636.0      5756.0
-Strength / week 1 / thursday / "Upper"      3780.0      3780.0
-Strength / week 2 / monday / "Lower"        4480.0      4480.0
-Strength / week 2 / thursday / "Upper"      1860.0      1860.0
+                                                   min         max
+Gym / week 1 / monday / "Chest & Triceps"       3420.0      3420.0
+Gym / week 1 / wednesday / "Back & Biceps"      3782.0      3782.0
+Gym / week 1 / friday / "Legs & Shoulders"      7136.0      7136.0
+Gym / week 2 / monday / "Chest & Triceps"       3480.0      3560.0
+Gym / week 2 / wednesday / "Back & Biceps"      3957.0      3957.0
+Gym / week 2 / friday / "Legs & Shoulders"      7496.0      7656.0
 
-Strength / week 1 (total)                   9416.0      9536.0
-Strength / week 2 (total)                   6340.0      6340.0
+Gym / week 1 (total)                           14338.0     14338.0
+Gym / week 2 (total)                           14933.0     15173.0
 
-whole program                              15756.0     15876.0
+whole program                                  29271.0     29511.0
 ```
 
 Exportação para calendário (`.ics`), para importar no Google Calendar, Outlook ou Apple Calendar (Secção 7.1):
 
 ```bash
-python -m liftplan export examples/valid.lp -o out/valid.ics --start 2026-12-07
-python -m liftplan export examples/valid.lp -o out/valid.ics --time 18:00 --duration 75
-python -m liftplan from-ics out/valid.ics          # reconstrói o programa a partir do calendário
+python -m liftplan export examples/gym_split.lp -o out/gym_split.ics --start 2026-12-07
+python -m liftplan export examples/gym_split.lp -o out/gym_split.ics --time 18:30 --duration 75
+python -m liftplan from-ics out/gym_split.ics          # reconstrói o programa a partir do calendário
 ```
 
 No Google Calendar: *Definições → Importar e exportar → Importar*, e escolher o ficheiro `.ics`.
@@ -179,61 +183,100 @@ A linguagem tem quatro tipos (`int`, `float`, `bool` e `string`). Um `int` pode 
 
 ## 1.3 Exemplos de programas válidos
 
-O primeiro exemplo descreve duas semanas de um plano "superior/inferior". Usa constantes (cargas máximas), `if`/`else` com `last_rpe`, `circuit`, `repeat` e cargas calculadas por expressões.
+O primeiro exemplo é o plano de ginásio de uma pessoa comum: três treinos por semana (peito e tríceps à segunda, costas e bíceps à quarta, pernas e ombros à sexta), durante duas semanas. As cargas de trabalho do supino e do agachamento são variáveis globais, e uma regra simples faz a progressão: se a série soube a pouco (`last_rpe <= 7.0`), a carga sobe para o treino seguinte. As cargas das semanas 2 sobem à mão (20 → 22 kg, 50 → 52.5 kg, ...), e os abdominais no fim do treino de pernas são um `circuit`.
 
 ```text
-program UpperLower {
-    const squat_1rm : float = 140.0;
-    const bench_1rm : float = 100.0;
+program MyGymPlan {
+    // my current working weights
+    var bench : float = 60.0;
+    var squat : float = 70.0;
 
-    exercise Squat            { category: "lower", equipment: "barbell" }
-    exercise RomanianDeadlift { category: "lower", equipment: "barbell" }
-    exercise BenchPress       { category: "upper", equipment: "barbell" }
-    exercise Row              { category: "upper", equipment: "barbell" }
-    exercise PullUp           { category: "upper", equipment: "bodyweight" }
+    exercise BenchPress     { category: "chest", equipment: "barbell" }
+    exercise InclineDbPress { category: "chest", equipment: "dumbbells" }
+    exercise TricepPushdown { category: "arms", equipment: "cable" }
+    exercise LatPulldown    { category: "back", equipment: "machine" }
+    exercise SeatedRow      { category: "back", equipment: "cable" }
+    exercise BicepCurl      { category: "arms", equipment: "dumbbells" }
+    exercise Squat          { category: "legs", equipment: "barbell" }
+    exercise LegPress       { category: "legs", equipment: "machine" }
+    exercise ShoulderPress  { category: "shoulders", equipment: "dumbbells" }
+    exercise Crunch         { category: "abs" }
+    exercise LegRaise       { category: "abs" }
 
-    routine Strength {
+    routine Gym {
         week 1 {
             monday {
-                session "Lower" {
-                    var back_off : float = squat_1rm * 0.65;
-                    do Squat sets 4 reps 5 load squat_1rm * 0.75 kg rpe 7;
-                    rest 3 min;
-                    if (last_rpe > 9.0) {
-                        back_off = back_off - 5.0;
-                    } else {
-                        back_off = back_off + 2.5;
+                session "Chest & Triceps" {
+                    do BenchPress sets 4 reps 8 load bench kg rpe 8;
+                    if (last_rpe <= 7.0) {            // felt easy: go up next time
+                        bench = bench + 2.5;
                     }
-                    do Squat sets 2 reps 8 load back_off kg rpe 7;
                     rest 2 min;
-                    do RomanianDeadlift sets 3 reps 8 load 90.0 kg rpe 7;
+                    do InclineDbPress sets 3 reps 10 load 20.0 kg;
+                    rest 90 s;
+                    do TricepPushdown sets 3 reps 12 load 25.0 kg;
                 }
             }
-            thursday {
-                session "Upper" {
-                    do BenchPress sets 4 reps 6 load bench_1rm * 0.75 kg rpe 8;
-                    rest 150 s;
-                    circuit rounds 3 {
-                        do Row sets 1 reps 10 load 60.0 kg;
-                        do PullUp sets 1 reps 6 load 10.0 kg;
-                        rest 90 s;
+            wednesday {
+                session "Back & Biceps" {
+                    do LatPulldown sets 4 reps 10 load 50.0 kg;
+                    rest 90 s;
+                    do SeatedRow sets 3 reps 10 load 45.0 kg;
+                    rest 90 s;
+                    do BicepCurl sets 3 reps 12 load 12.0 kg;
+                }
+            }
+            friday {
+                session "Legs & Shoulders" {
+                    do Squat sets 4 reps 8 load squat kg rpe 8;
+                    if (last_rpe <= 7.0) {
+                        squat = squat + 5.0;
+                    }
+                    rest 2 min;
+                    do LegPress sets 3 reps 12 load 120.0 kg;
+                    rest 90 s;
+                    do ShoulderPress sets 3 reps 10 load 16.0 kg;
+                    circuit rounds 3 {                // abs to finish
+                        do Crunch sets 1 reps 20;
+                        do LegRaise sets 1 reps 12;
+                        rest 1 min;
                     }
                 }
             }
         }
         week 2 {
             monday {
-                session "Lower" {
-                    do Squat sets 4 reps 5 load squat_1rm * 0.75 + 5.0 kg rpe 8;
-                    rest 3 min;
-                    do RomanianDeadlift sets 3 reps 8 load 95.0 kg rpe 7;
+                session "Chest & Triceps" {
+                    do BenchPress sets 4 reps 8 load bench kg rpe 8;
+                    if (last_rpe <= 7.0) {
+                        bench = bench + 2.5;
+                    }
+                    rest 2 min;
+                    do InclineDbPress sets 3 reps 10 load 22.0 kg;
+                    rest 90 s;
+                    do TricepPushdown sets 3 reps 12 load 25.0 kg;
                 }
             }
-            thursday {
-                session "Upper" {
-                    repeat 4 times {
-                        do BenchPress sets 1 reps 6 load bench_1rm * 0.75 + 2.5 kg rpe 8;
-                        rest 150 s;
+            wednesday {
+                session "Back & Biceps" {
+                    do LatPulldown sets 4 reps 10 load 52.5 kg;
+                    rest 90 s;
+                    do SeatedRow sets 3 reps 10 load 47.5 kg;
+                    rest 90 s;
+                    do BicepCurl sets 3 reps 12 load 12.0 kg;
+                }
+            }
+            friday {
+                session "Legs & Shoulders" {
+                    do Squat sets 4 reps 8 load squat kg rpe 8;
+                    rest 2 min;
+                    do LegPress sets 3 reps 12 load 130.0 kg;
+                    rest 90 s;
+                    do ShoulderPress sets 3 reps 10 load 16.0 kg;
+                    circuit rounds 3 {
+                        do Crunch sets 1 reps 20;
+                        do LegRaise sets 1 reps 12;
+                        rest 1 min;
                     }
                 }
             }
@@ -242,39 +285,45 @@ program UpperLower {
 }
 ```
 
-*Listagem 1: Programa `UpperLower` (ficheiro `examples/valid.lp`).*
+*Listagem 1: Programa `MyGymPlan` (ficheiro `examples/gym_split.lp`).*
 
-O volume de uma prescrição é `sets * reps * load` (sem `load`, vale 1). Diz-se "garantido" porque só conta o que se sabe antes de executar. As cargas `squat_1rm * 0.75` e `bench_1rm * 0.75` são constantes e entram na conta (105.0 e 75.0). A série de `back_off` e o `if`/`else` não entram, porque dependem de `last_rpe`. Cada sessão pertence a um dia da semana, o que permitirá exportar o plano para um calendário na Parte II. Os volumes garantidos são:
+O volume de uma prescrição é `sets * reps * load` (sem `load`, vale 1). Diz-se "garantido" porque só conta o que se sabe antes de executar. As séries de supino e de agachamento usam as variáveis `bench` e `squat`, que podem mudar com o `if`, por isso não entram na conta; as outras cargas são literais. Cada sessão pertence a um dia da semana, o que permite exportar o plano para um calendário (Secção 7.1). Os volumes garantidos são:
 
 | Semana | Sessão | Cálculo | Volume |
 |---|---|---|---:|
-| 1 | Lower (segunda) | `4*5*105.0 + 3*8*90.0` | `4260.0` |
-| 1 | Upper (quinta) | `4*6*75.0 + 3*(1*10*60.0 + 1*6*10.0)` | `3780.0` |
-| 2 | Lower (segunda) | `4*5*110.0 + 3*8*95.0` | `4480.0` |
-| 2 | Upper (quinta) | `4*(1*6*77.5)` | `1860.0` |
-| | | **Total do programa** | `14380.0` |
+| 1 | Chest & Triceps (segunda) | `3*10*20.0 + 3*12*25.0` | `1500.0` |
+| 1 | Back & Biceps (quarta) | `4*10*50.0 + 3*10*45.0 + 3*12*12.0` | `3782.0` |
+| 1 | Legs & Shoulders (sexta) | `3*12*120.0 + 3*10*16.0 + 3*(1*20 + 1*12)` | `4896.0` |
+| 2 | Chest & Triceps (segunda) | `3*10*22.0 + 3*12*25.0` | `1560.0` |
+| 2 | Back & Biceps (quarta) | `4*10*52.5 + 3*10*47.5 + 3*12*12.0` | `3957.0` |
+| 2 | Legs & Shoulders (sexta) | `3*12*130.0 + 3*10*16.0 + 3*(1*20 + 1*12)` | `5256.0` |
+| | | **Total do programa** | `20951.0` |
 
-*Tabela 2: Volume garantido do programa `UpperLower`.*
+*Tabela 2: Volume garantido do programa `MyGymPlan`.*
 
-O segundo exemplo é mais pequeno: tem duas sessões no mesmo dia e um exercício de peso corporal com carga extra.
+O segundo exemplo é um treino em casa para quem só tem tempo antes e depois do trabalho: duas sessões no mesmo dia, exercícios de peso corporal (sem `load`) e um `repeat` com flexões e agachamentos.
 
 ```text
-program FullBody {
-    exercise Squat  { category: "lower" }
-    exercise PullUp { category: "upper", equipment: "bodyweight" }
+program HomeWorkout {
+    exercise PushUp      { category: "chest" }
+    exercise Squat       { category: "legs" }
+    exercise PullUp      { category: "back", equipment: "door bar" }
+    exercise DumbbellRow { category: "back", equipment: "dumbbells" }
 
-    routine Basics {
+    routine Home {
         week 1 {
             monday {
-                session "Morning" {
+                session "Before Work" {
                     repeat 3 times {
-                        do Squat sets 1 reps 8 load 60.0 kg rpe 7;
-                        rest 2 min;
+                        do PushUp sets 1 reps 15;
+                        do Squat sets 1 reps 20;
+                        rest 1 min;
                     }
                 }
-                session "Evening" {
-                    do PullUp sets 3 reps 6 load 5.0 kg;
-                    rest 90 s;
+                session "After Work" {
+                    do PullUp sets 3 reps 6;
+                    rest 2 min;
+                    do DumbbellRow sets 3 reps 12 load 14.0 kg;
                 }
             }
         }
@@ -282,9 +331,9 @@ program FullBody {
 }
 ```
 
-*Listagem 2: Programa `FullBody`.*
+*Listagem 2: Programa `HomeWorkout` (ficheiro `examples/home_workout.lp`).*
 
-Os volumes garantidos são `3*(1*8*60.0) = 1440.0` na sessão da manhã e `3*6*5.0 = 90.0` na da tarde.
+Os volumes garantidos são `3*(1*15 + 1*20) = 105` antes do trabalho e `3*6 + 3*12*14.0 = 522.0` depois.
 
 ---
 
@@ -704,7 +753,7 @@ Como a LiftPlan é estruturada (não há saltos) e todos os ciclos têm contagem
 
 **Pressupostos.** Os valores predefinidos são desconhecidos antes do treino, mas limitados: `last_rpe` em [1, 10] (a escala de RPE) e `fatigue` em [0, 10]. Podem mudar a cada leitura. O programa já passou na verificação semântica (Capítulo 3).
 
-**Resultados.** No programa `UpperLower` (`examples/valid.lp`), a sessão "Lower" da semana 1 tinha volume garantido 4260.0, porque a série com `back_off` não contava. A análise sabe que `back_off` começa em `140.0 * 0.65 = 91.0` e passa a 86.0 ou a 93.5 consoante o `if`, por isso a série vale `2 * 8 * [86.0, 93.5]` e a sessão fica em **[5636.0, 5756.0]**. As outras sessões não dependem de valores desconhecidos e o intervalo reduz-se a um ponto. No exemplo `control.lp`, a carga muda dentro de um `repeat` consoante o `last_rpe`, e há um `circuit` dentro de um `if` sem `else`. O resultado, **[819.0, 1506.5]**, é exato: o mínimo é o caminho com *deload* e a carga a descer (`3 * (96 + 91 + 86)`) e o máximo o caminho sem *deload*, com a carga a subir e o circuito (`3 * (120 + 122.5 + 125) + 404`).
+**Resultados.** No programa `MyGymPlan` (`examples/gym_split.lp`), o volume garantido não contava as séries de supino e de agachamento, porque as cargas são variáveis. A análise sabe que na semana 1 `bench` vale 60.0 e `squat` 70.0, por isso essas sessões ficam com um valor exato ("Chest & Triceps": `1500 + 4*8*60.0` = **3420.0**). Depois do `if`, cada carga pode ter subido ou não, e na semana 2 a série vale `4*8*[60.0, 62.5]`: a sessão fica em **[3480.0, 3560.0]**, e a de pernas em `5256 + 4*8*[70.0, 75.0]` = **[7496.0, 7656.0]**. No exemplo `leg_day.lp`, a carga do agachamento muda dentro de um `repeat` consoante o `last_rpe`, e há um `circuit` dentro de um `if` sem `else` (só se faz quando não se está cansado). O resultado, **[1800.0, 5060.0]**, é exato: o mínimo é o caminho cansado, com a carga a descer (`8 * (80 + 75 + 70)`), e o máximo o caminho normal, com a carga a subir e o circuito (`8 * (100 + 102.5 + 105) + 2600`).
 
 **Evidência.** Além de testes com valores calculados à mão, `tests/test_volume.py` corre o mesmo interpretador com valores concretos aleatórios de `last_rpe` e `fatigue` (300 execuções por exemplo, cada uma um só caminho) e verifica que o volume de cada execução fica sempre dentro do intervalo calculado.
 
@@ -727,25 +776,26 @@ Como a LiftPlan é estruturada (não há saltos) e todos os ciclos têm contagem
 
 - **Datas.** `--start` indica a semana 1 (se não for segunda-feira, passa para a segunda-feira seguinte). A sessão da semana `w` no dia `d` fica em `início + 7(w − 1) + d` dias. As rotinas sucedem-se: uma rotina começa na segunda-feira a seguir à última semana da anterior. É a ordem do calendário do CFG (`liftplan/calendar.py`).
 - **Eventos.** Por omissão, de dia inteiro. Com `--time 18:00 --duration 75`, ficam com hora, e as sessões do mesmo dia ficam seguidas. O `UID` de cada evento é estável (programa, rotina, semana, dia, sessão), por isso importar de novo atualiza os eventos em vez de os duplicar.
-- **Ficha de treino.** A descrição escreve cada instrução por palavras e usa os valores da análise de volume (Secção 6.1). Um valor conhecido aparece como número (`Squat: 4 x 5 @ 105 kg, RPE 7`). Um valor que muda aparece com o seu intervalo (`Squat: 2 x 8 @ back_off (86-93.5 kg)`). As condições ficam como instruções para o atleta (`If last_rpe > 9.0:` / `Otherwise:`). Os ciclos ficam como rondas (`Circuit, 3 rounds:`). Um ramo que nunca corre (condição sempre falsa, `repeat 0 times`) não aparece. O cabeçalho mostra o intervalo de volume da sessão.
+- **Ficha de treino.** A descrição escreve cada instrução por palavras e usa os valores da análise de volume (Secção 6.1). Um valor conhecido aparece como número (`BenchPress: 4 x 8 @ 60 kg, RPE 8`). Um valor que muda aparece com o seu intervalo (`BenchPress: 4 x 8 @ bench (60-62.5 kg)`, na semana 2). As condições ficam como instruções para o atleta (`If last_rpe <= 7.0:` / `Otherwise:`). Os ciclos ficam como rondas (`Circuit, 3 rounds:`). Um ramo que nunca corre (condição sempre falsa, `repeat 0 times`) não aparece. O cabeçalho mostra o intervalo de volume da sessão.
 
 ```text
-UpperLower: Strength, week 1, Monday
-Volume: 5636-5756 kg
+MyGymPlan: Gym, week 1, Friday
+Volume: 7136 kg
 
-back_off = squat_1rm * 0.65  [91]
-Squat: 4 x 5 @ 105 kg, RPE 7
-Rest 3 min
-If last_rpe > 9.0:
-    back_off = back_off - 5.0  [86]
-Otherwise:
-    back_off = back_off + 2.5  [93.5]
-Squat: 2 x 8 @ back_off (86-93.5 kg), RPE 7
+Squat: 4 x 8 @ 70 kg, RPE 8
+If last_rpe <= 7.0:
+    squat = squat + 5.0  [75]
 Rest 2 min
-RomanianDeadlift: 3 x 8 @ 90 kg, RPE 7
+LegPress: 3 x 12 @ 120 kg
+Rest 90 s
+ShoulderPress: 3 x 10 @ 16 kg
+Circuit, 3 rounds:
+    Crunch: 1 x 20
+    LegRaise: 1 x 12
+    Rest 1 min
 ```
 
-*Listagem 8: Descrição do evento da sessão "Lower" da semana 1 (`examples/valid.lp`).*
+*Listagem 8: Descrição do evento "Legs & Shoulders" da semana 1 (`examples/gym_split.lp`).*
 
 **Evidência de que o significado se mantém.** Além da ficha legível, o calendário guarda o próprio programa em propriedades `X-LIFTPLAN-*`, que o RFC 5545 permite e que as aplicações ignoram: o nome do programa, a data de início, as declarações globais e de exercícios (com a sua posição entre as rotinas) e, em cada evento, a rotina, o nome da sessão e o código da sessão. A função inversa, `from_ics` (comando `from-ics`), reconstrói um programa LiftPlan a partir do calendário. A **semana e o dia de cada sessão vêm da data do evento**, e não de uma cópia, por isso a reconstrução também verifica as datas. Os testes (`tests/test_ical.py`) mostram, para todos os exemplos, com eventos de dia inteiro e com hora:
 
