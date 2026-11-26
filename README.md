@@ -60,6 +60,28 @@ whole program                        19   24    6    7
 
 Com o [Graphviz](https://graphviz.org/) instalado, `-o out/control.svg` (ou `.png`, `.pdf`) desenha logo o grafo. Sem `-o`, o DOT vai para o ecrã.
 
+Intervalo de volume [mín, máx] de cada sessão, semana e do programa, sobre todos os caminhos de execução (Secção 6.1):
+
+```bash
+python -m liftplan analyze examples/valid.lp
+```
+
+```text
+Volume range [min, max] in kg, over every execution path
+(assuming last_rpe in [1.0, 10.0], fatigue in [0, 10])
+
+                                               min         max
+Strength / week 1 / monday / "Lower"        5636.0      5756.0
+Strength / week 1 / thursday / "Upper"      3780.0      3780.0
+Strength / week 2 / monday / "Lower"        4480.0      4480.0
+Strength / week 2 / thursday / "Upper"      1860.0      1860.0
+
+Strength / week 1 (total)                   9416.0      9536.0
+Strength / week 2 (total)                   6340.0      6340.0
+
+whole program                              15756.0     15876.0
+```
+
 Testes: `python -m pytest`
 
 ### Estrutura do repositório
@@ -68,7 +90,9 @@ Testes: `python -m pytest`
 liftplan/                 pacote Python
   grammar.lark            gramática (Lark, LALR)
   checker.py              análise semântica (gramática de atributos) e volume
+  calendar.py             ordem de execução: declarações globais e sessões pelo calendário
   cfg.py                  grafo de fluxo de controlo (CFG), métricas e DOT
+  volume.py               análise estática: intervalo de volume (interpretação abstrata)
   __main__.py             interface de linha de comandos
 examples/                 programas LiftPlan (.lp) válidos e inválidos
 tests/                    testes (pytest)
@@ -102,6 +126,8 @@ TODO.md                   o que falta fazer na Parte II
    - 4.3 Limitações
 5. Alterações à Linguagem (Parte II)
    - 5.1 Unidades
+6. Análise Estática
+   - 6.1 Intervalo de volume
 
 ---
 
@@ -636,3 +662,42 @@ ER { rest.valid = expr.valid and numeric(expr.type)
 ```
 
 Testes: `tests/test_units.py`.
+
+---
+
+# 6 Análise Estática
+
+## 6.1 Intervalo de volume
+
+**Propósito.** O volume garantido da Parte I (Secção 3.4) é só um mínimo e é pessimista: uma carga que depende de uma variável conta como 0, e um `if` sem `else` também. Esta análise calcula, para cada sessão, semana e para o programa, um intervalo **[mín, máx]** que contém o volume de *qualquer* execução. Com ele, um treinador sabe quanto trabalho o plano pode pedir no melhor e no pior caso, consoante o `last_rpe` e a `fatigue` do atleta.
+
+**Abordagem.** Interpretação abstrata sobre a árvore, com o domínio dos intervalos (`liftplan/volume.py`). O programa é executado uma vez, pela ordem do calendário (a mesma do CFG, em `liftplan/calendar.py`), mas com valores abstratos:
+
+| Valor | Abstração |
+|---|---|
+| Número | Intervalo `[lo, hi]` dos valores possíveis (`int` ou `float`) |
+| `bool` | Conjunto dos valores possíveis: `{true}`, `{false}` ou ambos |
+| `string` | Não é seguida |
+
+| Construção | Regra |
+|---|---|
+| Expressões | Aritmética de intervalos, por exemplo `[a, b] + [c, d] = [a + c, b + d]`; dividir por um intervalo que contém 0 dá `[-inf, inf]` |
+| `do E sets S reps R load L` | Volume `S * R * L`, com `L` em kg (sem `load`, 1) |
+| `if (c) A else B` | Se `c` é sempre verdadeira (ou falsa), só se analisa o ramo que corre. Se não, analisam-se os dois a partir do mesmo estado e juntam-se os resultados: cada variável fica com a união (o menor intervalo que contém ambos) e o volume também. Sem `else`, o outro ramo vale 0 |
+| `repeat N times` / `circuit rounds N` | `N` conhecido: o corpo é desenrolado `N` vezes, e a carga pode mudar de volta para volta. `N` num intervalo `[a, b]`: junta-se o resultado de `a`, ..., `b` voltas. Acima de 1000 voltas: as variáveis atribuídas no corpo passam a "qualquer valor" (*widening*) |
+| Sessão, semana, programa | Soma dos intervalos das partes. As variáveis globais passam de uma sessão para a seguinte |
+
+Como a LiftPlan é estruturada (não há saltos) e todos os ciclos têm contagem, percorrer a árvore assim segue exatamente os caminhos do CFG, com cada ciclo repetido o seu número de vezes.
+
+**Pressupostos.** Os valores predefinidos são desconhecidos antes do treino, mas limitados: `last_rpe` em [1, 10] (a escala de RPE) e `fatigue` em [0, 10]. Podem mudar a cada leitura. O programa já passou na verificação semântica (Capítulo 3).
+
+**Resultados.** No programa `UpperLower` (`examples/valid.lp`), a sessão "Lower" da semana 1 tinha volume garantido 4260.0, porque a série com `back_off` não contava. A análise sabe que `back_off` começa em `140.0 * 0.65 = 91.0` e passa a 86.0 ou a 93.5 consoante o `if`, por isso a série vale `2 * 8 * [86.0, 93.5]` e a sessão fica em **[5636.0, 5756.0]**. As outras sessões não dependem de valores desconhecidos e o intervalo reduz-se a um ponto. No exemplo `control.lp`, a carga muda dentro de um `repeat` consoante o `last_rpe`, e há um `circuit` dentro de um `if` sem `else`. O resultado, **[819.0, 1506.5]**, é exato: o mínimo é o caminho com *deload* e a carga a descer (`3 * (96 + 91 + 86)`) e o máximo o caminho sem *deload*, com a carga a subir e o circuito (`3 * (120 + 122.5 + 125) + 404`).
+
+**Evidência.** Além de testes com valores calculados à mão, `tests/test_volume.py` corre o mesmo interpretador com valores concretos aleatórios de `last_rpe` e `fatigue` (300 execuções por exemplo, cada uma um só caminho) e verifica que o volume de cada execução fica sempre dentro do intervalo calculado.
+
+**Limitações.**
+
+- O resultado é seguro (nenhuma execução sai do intervalo), mas pode ser mais largo do que o exato, porque cada variável é seguida sozinha. Depois de um `if`, perde-se a relação entre variáveis: se um ramo faz `a = 1; b = 2` e o outro `a = 2; b = 1`, a análise considera também `a = b = 2`.
+- A condição de um `if` não restringe as variáveis dentro do ramo: em `if (x > 5) { ... }`, `x` continua com o intervalo todo.
+- Ciclos com mais de 1000 voltas não são desenrolados. As variáveis que mudam no corpo passam a "qualquer valor", e o máximo pode ficar infinito (`inf`).
+- Os limites de `last_rpe` e `fatigue` são uma escolha; outros limites dariam outros intervalos.

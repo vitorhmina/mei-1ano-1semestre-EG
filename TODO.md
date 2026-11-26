@@ -13,7 +13,7 @@ Legenda: ⭐ escolhido (a fazer) · *(opcional)* só se houver tempo
 **Linguagem**
 - [x] ⭐ Unidades nas cargas e descansos (`load 100 kg`, `rest 90 s`, `rest 2 min`) e verificação de unidades erradas (limitação 4.3)
 - [ ] ⭐ Validar as chaves dos atributos de `exercise` (`category`, `equipment`, `muscle`) e os valores permitidos (limitação 4.3)
-- [ ] ⭐ Volume como intervalo [mín, máx] em vez de só mínimo (limitação 4.3, feito no ponto 2)
+- [x] ⭐ Volume como intervalo [mín, máx] em vez de só mínimo (limitação 4.3, feito no ponto 2)
 - [ ] *(opcional)* Sessões reutilizáveis: `template Push(load: float) { ... }` + `use Push(80.0);` (limitação 4.3; mexe em âmbitos e na gramática de atributos)
 - [ ] *(opcional)* Intervalos de repetições `reps 8..12`
 - [ ] *(opcional)* Cargas em percentagem `load 75% of squat_1rm`
@@ -47,7 +47,7 @@ Legenda: ⭐ escolhido (a fazer) · *(opcional)* só se houver tempo
 
 ## 2. Análise estática (pelo menos uma)
 
-- [ ] ⭐ **Principal:** intervalo de volume [mín, máx] por sessão, semana e programa, sobre todos os caminhos do CFG
+- [x] ⭐ **Principal:** intervalo de volume [mín, máx] por sessão, semana e programa, sobre todos os caminhos do CFG
 - [ ] ⭐ **Secundária:** código morto (condição `if` constante, `repeat 0 times`, ramos inalcançáveis) e atribuições nunca usadas (usa def-use)
 - [ ] *(opcional, primeiro extra)* Sobrecarga/progressão: aumento semanal de volume > ~10%, falta de semana de deload
 - [ ] *(opcional)* Análise de intervalos: carga que pode ficar ≤ 0, RPE que pode sair de 1–10
@@ -73,7 +73,8 @@ Legenda: ⭐ escolhido (a fazer) · *(opcional)* só se houver tempo
 
 - [x] CLI base: `python -m liftplan check ficheiro.lp`
 - [x] Comando `cfg`: `python -m liftplan cfg ficheiro.lp -o out/x.dot`
-- [ ] ⭐ Restantes comandos: `analyze | transform | export`
+- [x] Comando `analyze` (intervalo de volume)
+- [ ] ⭐ Restantes comandos: `transform | export`
 - [x] Renderização automática do CFG para SVG/PNG/PDF (`-o x.svg`; encontra o Graphviz mesmo fora do PATH)
 - [ ] ⭐ Relatório HTML por programa: CFG, volumes, avisos e folha de treino (para a demo)
 - [ ] *(opcional)* Notebook Jupyter que percorre o pipeline passo a passo
