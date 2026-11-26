@@ -296,8 +296,11 @@ parser = Lark.open("grammar.lark", rel_to=__file__, parser="lalr",
                    propagate_positions=True, debug=True)
 
 
-def check(source):
-    tree = parser.parse(source)
+def check_tree(tree):
     checker = Checker()
     total = checker.visit(tree)
     return checker.errors, total, checker.sessions
+
+
+def check(source):
+    return check_tree(parser.parse(source))

@@ -22,7 +22,8 @@ Legenda: ⭐ escolhido (a fazer) · *(opcional)* só se houver tempo
 **Implementação**
 - [x] Organizar em pacote `liftplan/`, `requirements.txt`, `.gitignore`, `pytest.ini`
 - [ ] ⭐ AST próprio (dataclasses criadas por um `Transformer` do Lark) usado por todas as ferramentas, com tipos e símbolos resolvidos
-- [ ] ⭐ Erros semânticos com linha/coluna e erros de sintaxe legíveis (sem traceback do Lark)
+- [x] Erros de sintaxe legíveis no CLI (ficheiro:linha:coluna + contexto, sem traceback do Lark)
+- [ ] ⭐ Erros semânticos também com coluna
 - [ ] ⭐ Testes `pytest`: um ficheiro válido/inválido por regra semântica (já existem testes para `examples/`)
 - [ ] ⭐ Atualizar gramática, gramática de atributos e relatório com estas alterações
 
@@ -30,14 +31,14 @@ Legenda: ⭐ escolhido (a fazer) · *(opcional)* só se houver tempo
 
 ## 1. Representações intermédias
 
-- [ ] ⭐ Grafo de fluxo de controlo (CFG) por sessão
-  - [ ] Nós: blocos básicos, decisões (`if`), cabeçalhos de ciclo (`repeat`, `circuit`), entrada/saída
-  - [ ] Arestas: sequência, `true`/`false`, entrada no ciclo, aresta de retorno, saída do ciclo
-  - [ ] `if` sem `else` com aresta `false` direta para a junção
-  - [ ] Ligação das sessões pela ordem do calendário (rotina → semana → dia → sessão)
-  - [ ] Exportação em DOT (Graphviz)
-  - [ ] Métricas: nº de nós, arestas, decisões, complexidade ciclomática `M = E − N + 2`
-- [ ] ⭐ Exemplo `.lp` que exercite `if` sem `else`, `if` dentro de ciclo e ciclos aninhados
+- [x] ⭐ Grafo de fluxo de controlo (CFG) por sessão
+  - [x] Nós: blocos básicos, decisões (`if`), cabeçalhos de ciclo (`repeat`, `circuit`), entrada/saída
+  - [x] Arestas: sequência, `true`/`false`, entrada no ciclo, aresta de retorno, saída do ciclo
+  - [x] `if` sem `else` com aresta `false` direta para a junção
+  - [x] Ligação das sessões pela ordem do calendário (rotina → semana → dia → sessão)
+  - [x] Exportação em DOT (Graphviz)
+  - [x] Métricas: nº de nós, arestas, decisões, complexidade ciclomática `M = E − N + 2`
+- [x] ⭐ Exemplo `.lp` que exercite `if` sem `else`, `if` dentro de ciclo e ciclos aninhados
 - [ ] ⭐ Fluxo de dados: cadeias def-use / definições que chegam (que atribuição de `load` chega a cada `do`)
 - [ ] *(opcional)* Grafo de calendário: semanas → dias → sessões, com volume e intensidade por nó
 - [ ] ⭐ Explicar no relatório como cada representação mostra a estrutura e o fluxo de controlo, e justificar as escolhas
@@ -71,8 +72,9 @@ Legenda: ⭐ escolhido (a fazer) · *(opcional)* só se houver tempo
 ## 4. Front-end e integração
 
 - [x] CLI base: `python -m liftplan check ficheiro.lp`
-- [ ] ⭐ Restantes comandos: `cfg | analyze | transform | export`
-- [ ] ⭐ Renderização automática do CFG para SVG/PNG (Graphviz)
+- [x] Comando `cfg`: `python -m liftplan cfg ficheiro.lp -o out/x.dot`
+- [ ] ⭐ Restantes comandos: `analyze | transform | export`
+- [x] Renderização automática do CFG para SVG/PNG/PDF (`-o x.svg`; encontra o Graphviz mesmo fora do PATH)
 - [ ] ⭐ Relatório HTML por programa: CFG, volumes, avisos e folha de treino (para a demo)
 - [ ] *(opcional)* Notebook Jupyter que percorre o pipeline passo a passo
 - [ ] *(opcional)* Realce de sintaxe para VS Code (gramática TextMate)

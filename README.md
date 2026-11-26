@@ -46,6 +46,20 @@ line 8: rpe 15 out of range [1, 10]
 ...
 ```
 
+Grafo de fluxo de controlo (CFG) em DOT, com as métricas de cada sessão:
+
+```bash
+python -m liftplan cfg examples/control.lp -o out/control.dot
+```
+
+```text
+session                               N    E  dec    M
+Block / week 1 / tuesday / "Pull"    16   21    6    7
+whole program                        19   24    6    7
+```
+
+Com o [Graphviz](https://graphviz.org/) instalado, `-o out/control.svg` (ou `.png`, `.pdf`) desenha logo o grafo. Sem `-o`, o DOT vai para o ecrã.
+
 Testes: `python -m pytest`
 
 ### Estrutura do repositório
@@ -54,6 +68,7 @@ Testes: `python -m pytest`
 liftplan/                 pacote Python
   grammar.lark            gramática (Lark, LALR)
   checker.py              análise semântica (gramática de atributos) e volume
+  cfg.py                  grafo de fluxo de controlo (CFG), métricas e DOT
   __main__.py             interface de linha de comandos
 examples/                 programas LiftPlan (.lp) válidos e inválidos
 tests/                    testes (pytest)
