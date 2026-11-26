@@ -1,4 +1,5 @@
-import sys
+"""Semantic checker for LiftPlan: implements the attribute grammar
+(docs/attribute_grammar.lark) as a single top-down traversal."""
 from collections import namedtuple
 from lark import Lark, Token
 from lark.visitors import Interpreter
@@ -291,7 +292,8 @@ class Checker(Interpreter):
 
 
 # ---------------------------------------------------------------------
-parser = Lark.open("grammar.lark", parser="lalr", propagate_positions=True, debug=True)
+parser = Lark.open("grammar.lark", rel_to=__file__, parser="lalr",
+                   propagate_positions=True, debug=True)
 
 
 def check(source):
@@ -299,16 +301,3 @@ def check(source):
     checker = Checker()
     total = checker.visit(tree)
     return checker.errors, total, checker.sessions
-
-
-if __name__ == "__main__":
-    path = sys.argv[1]
-    errors, total, sessions = check(open(path).read())
-    if errors:
-        print("\n".join(errors))
-        sys.exit(1)
-    print("OK - no semantic errors")
-    for (week, day, name), vol in sessions.items():
-        print(f"  week {week}, {day}, session {name!r}: guaranteed volume {vol}")
-    print(f"  program total: {total}")
-    

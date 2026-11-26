@@ -16,6 +16,55 @@ Universidade do Minho, Escola de Engenharia
 
 ---
 
+## Início rápido
+
+Requer Python 3.8+.
+
+```bash
+pip install -r requirements.txt
+python -m liftplan check examples/valid.lp
+```
+
+```text
+OK - no semantic errors
+  week 1, monday, session 'Lower': guaranteed volume 4260.0
+  week 1, thursday, session 'Upper': guaranteed volume 3780.0
+  week 2, monday, session 'Lower': guaranteed volume 4480.0
+  week 2, thursday, session 'Upper': guaranteed volume 1860.0
+  program total: 14380.0
+```
+
+Um programa com erros termina com código 1 e lista os erros por linha:
+
+```bash
+python -m liftplan check examples/invalid.lp
+```
+
+```text
+line 7: 'Deadlift' is not a declared exercise
+line 8: rpe 15 out of range [1, 10]
+...
+```
+
+Testes: `python -m pytest`
+
+### Estrutura do repositório
+
+```text
+liftplan/                 pacote Python
+  grammar.lark            gramática (Lark, LALR)
+  checker.py              análise semântica (gramática de atributos) e volume
+  __main__.py             interface de linha de comandos
+examples/                 programas LiftPlan (.lp) válidos e inválidos
+tests/                    testes (pytest)
+docs/
+  attribute_grammar.lark  especificação completa da gramática de atributos
+  fase1/                  entrega da Fase 1 (relatório em PDF e apresentação)
+TODO.md                   o que falta fazer na Parte II
+```
+
+---
+
 ## Conteúdo
 
 1. Conceção da Linguagem
@@ -137,7 +186,7 @@ program UpperLower {
 }
 ```
 
-*Listagem 1: Programa `UpperLower` (ficheiro `valid.lp`).*
+*Listagem 1: Programa `UpperLower` (ficheiro `examples/valid.lp`).*
 
 O volume de uma prescrição é `sets * reps * load` (sem `load`, vale 1). Diz-se "garantido" porque só conta o que se sabe antes de executar. As cargas `squat_1rm * 0.75` e `bench_1rm * 0.75` são constantes e entram na conta (105.0 e 75.0). A série de `back_off` e o `if`/`else` não entram, porque dependem de `last_rpe`. Cada sessão pertence a um dia da semana, o que permitirá exportar o plano para um calendário na Parte II. Os volumes garantidos são:
 
@@ -357,7 +406,7 @@ Atributos usados:
 
 As regras usam funções auxiliares com nomes descritivos: `declared` e `declared_here` (o nome existe?), `type_of`, `kind_of` e `cv_of` (tipo, papel e valor de um nome), `compat`, `numeric`, `integer`, `boolean` e `comparable` (verificam tipos), `arith` (tipo de uma conta) e `fold` (calcula uma conta se os operandos são conhecidos).
 
-Cada regra tem as equações em `ER { ... }`. Quando um símbolo aparece várias vezes, `[1]` é o da esquerda e `[2]`, `[3]`, ... os da direita. As regras que só copiam atributos foram omitidas. A especificação completa de `valid` está em `liftplan-w-ag.lark`.
+Cada regra tem as equações em `ER { ... }`. Quando um símbolo aparece várias vezes, `[1]` é o da esquerda e `[2]`, `[3]`, ... os da direita. As regras que só copiam atributos foram omitidas. A especificação completa de `valid` está em `docs/attribute_grammar.lark`.
 
 ```text
 start : "program" ID "{" decls "}"
@@ -472,7 +521,7 @@ Exemplo, com `const a : int = 2; var b : float = a * 1.5;` num bloco:
 
 ## 3.4 Volume garantido
 
-O `vol` calcula o volume de treino. O volume de um `do` é `sets * reps * load` (sem `load`, usa-se 1). Conta só o que se sabe antes de executar, por isso é um **mínimo garantido**: valores que dependem de variáveis ou de `last_rpe` não entram. As suas equações estão aqui e em `liftplan.py`, mas não em `liftplan-w-ag.lark`.
+O `vol` calcula o volume de treino. O volume de um `do` é `sets * reps * load` (sem `load`, usa-se 1). Conta só o que se sabe antes de executar, por isso é um **mínimo garantido**: valores que dependem de variáveis ou de `last_rpe` não entram. As suas equações estão aqui e em `liftplan/checker.py`, mas não em `docs/attribute_grammar.lark`.
 
 ```text
 perform.vol  = expr[1].cv * expr[2].cv * loadopt.cv
@@ -490,7 +539,7 @@ Sessões, dias, semanas e o programa somam os volumes das suas partes.
 
 ## 3.5 Implementação
 
-A gramática de atributos foi implementada em Python, com a biblioteca Lark (`liftplan.py`). O programa percorre a árvore uma vez, com uma função por regra:
+A gramática de atributos foi implementada em Python, com a biblioteca Lark (`liftplan/checker.py`). O programa percorre a árvore uma vez, com uma função por regra:
 
 - O ambiente é uma pilha: `push` ao entrar num bloco, `pop` ao sair.
 - `type` e `cv` são o resultado da função de cada expressão, e `vol` o das instruções.
