@@ -40,9 +40,10 @@ from pathlib import Path
 
 from lark import Token, Tree
 
+from .calendar import Decl, execution_order
+
 SIMPLE = {"var_decl", "const_decl", "assign", "perform", "rest"}
 DECISIONS = {"branch", "loop"}
-WEEKDAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
 
 
 @dataclass
@@ -171,33 +172,22 @@ class _Builder:
 
     # ---- program and calendar ------------------------------------------
     def build(self, tree):
-        name, *decls = tree.children
+        name = tree.children[0]
         self.cfg = CFG(str(name))
         self.cfg.start = self.new("start", label=f"program {name}")
         ends = [(self.cfg.start, "seq")]
-        run = []                     # consecutive global declarations
-        for d in decls + [None]:
-            if d is not None and d.data != "routine_decl":
-                if d.data != "exercise_decl":
-                    run.append(d)
+        run = []                     # consecutive global declarations: one block
+        for step in execution_order(tree):
+            if isinstance(step, Decl):
+                run.append(step.tree)
                 continue
             ends, run = self.stmts(run, ends), []
-            if d is not None:
-                for sess, block in self.calendar(d):
-                    ends = self.session_graph(sess, block, ends)
+            sess = Session(step.routine, step.week, step.day, step.name)
+            ends = self.session_graph(sess, step.block, ends)
+        ends = self.stmts(run, ends)
         self.cfg.end = self.new("end", label="end of program")
         self.connect(ends, self.cfg.end)
         return self.cfg
-
-    def calendar(self, routine):
-        rname, *weeks = routine.children
-        for w in sorted(weeks, key=lambda w: int(w.children[0])):
-            wnum, *days = w.children
-            for d in sorted(days, key=lambda d: WEEKDAYS.index(str(d.children[0]))):
-                dname, *sessions = d.children
-                for s in sessions:
-                    sname, block = s.children
-                    yield Session(str(rname), int(wnum), str(dname), str(sname).strip('"')), block
 
     def session_graph(self, sess, block, ends):
         self.session = sess
