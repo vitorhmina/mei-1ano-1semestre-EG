@@ -62,11 +62,15 @@ whole program                                19   24    6    7
 
 Com o [Graphviz](https://graphviz.org/) instalado, `-o out/leg_day.svg` (ou `.png`, `.pdf`) desenha logo o grafo. Sem `-o`, o DOT vai para o ecrã.
 
-Intervalo de volume [mín, máx] de cada sessão, semana e do programa, sobre todos os caminhos de execução (Secção 6.1), seguido do código morto, se houver (Secção 6.2):
+Análises estáticas: cada uma pode correr sozinha, ou as duas juntas com `analyze`:
 
 ```bash
-python -m liftplan analyze examples/gym_split.lp
+python -m liftplan volume examples/gym_split.lp       # intervalo de volume (Secção 6.1)
+python -m liftplan dead-code examples/dead_code.lp    # código morto (Secção 6.2)
+python -m liftplan analyze examples/gym_split.lp      # as duas
 ```
+
+Saída de `analyze`: o intervalo de volume [mín, máx] de cada sessão, semana e do programa, sobre todos os caminhos de execução, seguido do código morto, se houver:
 
 ```text
 Volume range [min, max] in kg, over every execution path
@@ -837,7 +841,7 @@ Como a LiftPlan é estruturada (não há saltos) e todos os ciclos têm contagem
 - um ramo de um `if` cuja condição dá sempre o mesmo resultado, por exemplo `fatigue > 10` quando a fadiga vai de 0 a 10, ou uma condição sobre uma constante;
 - um `repeat` ou `circuit` que dá 0 voltas.
 
-São **avisos**, não erros: o programa continua válido. O comando `analyze` mostra-os depois da tabela de volumes.
+São **avisos**, não erros: o programa continua válido. O comando `dead-code` mostra só estes avisos; `analyze` mostra-os depois da tabela de volumes.
 
 **Abordagem.** Reutiliza a interpretação abstrata da Secção 6.1 (`liftplan/analysis/dead_code.py`), que já calcula os valores possíveis de cada condição e de cada número de voltas. Durante essa execução, guarda-se:
 
@@ -848,7 +852,7 @@ Um `if` sempre verdadeiro sem `else` não é código morto: tudo corre, a condi�
 
 **Pressupostos.** Os mesmos da Secção 6.1: `last_rpe` em [1, 10], `fatigue` em [0, 10], e um programa sem erros semânticos.
 
-**Resultados.** Os três exemplos válidos não têm código morto. O rascunho `examples/dead_code.lp` tem três casos (`python -m liftplan analyze examples/dead_code.lp`):
+**Resultados.** Os três exemplos válidos não têm código morto. O rascunho `examples/dead_code.lp` tem três casos (`python -m liftplan dead-code examples/dead_code.lp`):
 
 ```text
 program Draft {

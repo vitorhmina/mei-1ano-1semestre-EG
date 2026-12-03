@@ -1,8 +1,10 @@
 """Command line: python -m liftplan <command> FILE
 
-    check     semantic errors and the guaranteed volume
+    check      semantic errors and the guaranteed volume
     graph      control-flow graph (DOT, or SVG/PNG/PDF with Graphviz) and its metrics
-    analyze    volume range [min, max] per session, week and program, and dead code
+    volume     volume range [min, max] per session, week and program
+    dead-code  if branches and loops that never run
+    analyze    both analyses, one after the other
     export     calendar file (.ics) for Google Calendar, Outlook, ...
     from-ics   rebuild the program from an exported calendar
 """
@@ -72,17 +74,35 @@ def cmd_graph(args):
         print(metrics_table(graph), file=sys.stderr)
 
 
-def cmd_analyze(args):
-    _, tree, _ = load(args.file)
+def show_volume(tree):
     report = volume_ranges(tree)
     assumed = ", ".join(f"{name} in {value}" for name, (_, value) in BUILTINS.items())
     print("Volume range [min, max] in kg, over every execution path")
     print(f"(assuming {assumed})")
     print()
     print(report_table(report))
-    print()
+
+
+def show_dead_code(tree):
     found = dead_code(tree)
     print("\n".join(found) if found else "No dead code")
+
+
+def cmd_volume(args):
+    _, tree, _ = load(args.file)
+    show_volume(tree)
+
+
+def cmd_dead_code(args):
+    _, tree, _ = load(args.file)
+    show_dead_code(tree)
+
+
+def cmd_analyze(args):
+    _, tree, _ = load(args.file)
+    show_volume(tree)
+    print()
+    show_dead_code(tree)
 
 
 def cmd_export(args):
@@ -139,7 +159,15 @@ def main(argv=None):
                         "default: DOT on stdout, metrics on stderr")
     p.set_defaults(run=cmd_graph)
 
-    p = sub.add_parser("analyze", help="static analyses (volume range, dead code)")
+    p = sub.add_parser("volume", help="volume range [min, max] per session, week and program")
+    p.add_argument("file", help="LiftPlan program (.lp)")
+    p.set_defaults(run=cmd_volume)
+
+    p = sub.add_parser("dead-code", help="if branches and loops that never run")
+    p.add_argument("file", help="LiftPlan program (.lp)")
+    p.set_defaults(run=cmd_dead_code)
+
+    p = sub.add_parser("analyze", help="both analyses: volume range and dead code")
     p.add_argument("file", help="LiftPlan program (.lp)")
     p.set_defaults(run=cmd_analyze)
 
