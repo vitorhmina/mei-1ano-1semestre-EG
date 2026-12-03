@@ -22,7 +22,8 @@ from .analysis.dead_code import dead_code
 from .analysis.volume_range import BUILTINS, report_table, volume_ranges
 from .calendar_export.ics import first_monday, from_ics, to_ics
 from .flow_graph.control_flow import build_control_flow_graph, metrics_table, to_dot, write_graph
-from .language.checker import check_tree
+from .language.ast import to_ast
+from .language.checker import check_program
 from .language.parser import parser
 
 
@@ -31,7 +32,9 @@ class Failed(Exception):
 
 
 def load(path):
-    """Read, parse and check a program. Returns (source, tree, check result)."""
+    """Read, parse and check a program. Returns (source, checked AST, checker).
+    The Lark tree is only used here, to build the AST; every command after
+    that works on the AST."""
     try:
         with open(path, encoding="utf-8") as f:
             source = f.read()
@@ -48,25 +51,25 @@ def load(path):
     except UnexpectedInput as e:
         print(f"{path}:{e.line}:{e.column}: syntax error\n{e.get_context(source)}", end="")
         raise Failed
-    result = check_tree(tree)
-    errors = result[0]
-    if errors:
-        print("\n".join(errors))
+    program = to_ast(tree)
+    checker = check_program(program)
+    if checker.errors:
+        print("\n".join(checker.errors))
         raise Failed
-    return source, tree, result
+    return source, program, checker
 
 
 def cmd_check(args):
-    _, _, (_, total, sessions) = load(args.file)
+    _, _, checker = load(args.file)
     print("OK - no semantic errors")
-    for (week, day, name), vol in sessions.items():
+    for (week, day, name), vol in checker.sessions.items():
         print(f"  week {week}, {day}, session {name!r}: guaranteed volume {vol}")
-    print(f"  program total: {total}")
+    print(f"  program total: {checker.total}")
 
 
 def cmd_graph(args):
-    source, tree, _ = load(args.file)
-    graph = build_control_flow_graph(tree)
+    _, program, _ = load(args.file)
+    graph = build_control_flow_graph(program)
     dot = to_dot(graph)
     if args.output:
         write_graph(dot, args.output)
@@ -77,8 +80,8 @@ def cmd_graph(args):
         print(metrics_table(graph), file=sys.stderr)
 
 
-def show_volume(tree):
-    report = volume_ranges(tree)
+def show_volume(program):
+    report = volume_ranges(program)
     assumed = ", ".join(f"{name} in {value}" for name, (_, value) in BUILTINS.items())
     print("Volume range [min, max] in kg, over every execution path")
     print(f"(assuming {assumed})")
@@ -86,32 +89,32 @@ def show_volume(tree):
     print(report_table(report))
 
 
-def show_dead_code(tree):
-    found = dead_code(tree)
+def show_dead_code(program):
+    found = dead_code(program)
     print("\n".join(found) if found else "No dead code")
 
 
 def cmd_volume(args):
-    _, tree, _ = load(args.file)
-    show_volume(tree)
+    _, program, _ = load(args.file)
+    show_volume(program)
 
 
 def cmd_dead_code(args):
-    _, tree, _ = load(args.file)
-    show_dead_code(tree)
+    _, program, _ = load(args.file)
+    show_dead_code(program)
 
 
 def cmd_analyze(args):
-    _, tree, _ = load(args.file)
-    show_volume(tree)
+    _, program, _ = load(args.file)
+    show_volume(program)
     print()
-    show_dead_code(tree)
+    show_dead_code(program)
 
 
 def cmd_export(args):
-    source, tree, _ = load(args.file)
+    source, program, _ = load(args.file)
     start = first_monday(args.start or date.today())
-    text = to_ics(source, tree, start, at=args.time, duration=args.duration)
+    text = to_ics(source, program, start, at=args.time, duration=args.duration)
     if args.output:
         os.makedirs(os.path.dirname(args.output) or ".", exist_ok=True)
         with open(args.output, "w", encoding="utf-8", newline="") as f:
