@@ -48,7 +48,7 @@ Legenda: ⭐ escolhido (a fazer) · *(opcional)* só se houver tempo
 ## 2. Análise estática (pelo menos uma)
 
 - [x] ⭐ **Principal:** intervalo de volume [mín, máx] por sessão, semana e programa, sobre todos os caminhos do CFG
-- [ ] ⭐ **Secundária:** código morto (condição `if` constante, `repeat 0 times`, ramos inalcançáveis) e atribuições nunca usadas (usa def-use)
+- [x] ⭐ **Secundária:** código morto (condição `if` sempre igual, `repeat 0 times`)
 - [ ] *(opcional, primeiro extra)* Sobrecarga/progressão: aumento semanal de volume > ~10%, falta de semana de deload
 - [ ] *(opcional)* Análise de intervalos: carga que pode ficar ≤ 0, RPE que pode sair de 1–10
 - [ ] *(opcional)* Variáveis possivelmente não inicializadas

@@ -2,7 +2,7 @@
 
     check     semantic errors and the guaranteed volume
     graph      control-flow graph (DOT, or SVG/PNG/PDF with Graphviz) and its metrics
-    analyze    volume range [min, max] per session, week and program
+    analyze    volume range [min, max] per session, week and program, and dead code
     export     calendar file (.ics) for Google Calendar, Outlook, ...
     from-ics   rebuild the program from an exported calendar
 """
@@ -13,6 +13,7 @@ from datetime import date, datetime
 
 from lark.exceptions import UnexpectedInput
 
+from .analysis.dead_code import dead_code
 from .analysis.volume_range import BUILTINS, report_table, volume_ranges
 from .calendar_export.ics import first_monday, from_ics, to_ics
 from .flow_graph.control_flow import build_control_flow_graph, metrics_table, to_dot, write_graph
@@ -79,6 +80,9 @@ def cmd_analyze(args):
     print(f"(assuming {assumed})")
     print()
     print(report_table(report))
+    print()
+    found = dead_code(tree)
+    print("\n".join(found) if found else "No dead code")
 
 
 def cmd_export(args):
@@ -135,7 +139,7 @@ def main(argv=None):
                         "default: DOT on stdout, metrics on stderr")
     p.set_defaults(run=cmd_graph)
 
-    p = sub.add_parser("analyze", help="static analyses (volume range)")
+    p = sub.add_parser("analyze", help="static analyses (volume range, dead code)")
     p.add_argument("file", help="LiftPlan program (.lp)")
     p.set_defaults(run=cmd_analyze)
 

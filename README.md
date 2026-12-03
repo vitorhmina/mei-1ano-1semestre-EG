@@ -62,7 +62,7 @@ whole program                                19   24    6    7
 
 Com o [Graphviz](https://graphviz.org/) instalado, `-o out/leg_day.svg` (ou `.png`, `.pdf`) desenha logo o grafo. Sem `-o`, o DOT vai para o ecrã.
 
-Intervalo de volume [mín, máx] de cada sessão, semana e do programa, sobre todos os caminhos de execução (Secção 6.1):
+Intervalo de volume [mín, máx] de cada sessão, semana e do programa, sobre todos os caminhos de execução (Secção 6.1), seguido do código morto, se houver (Secção 6.2):
 
 ```bash
 python -m liftplan analyze examples/gym_split.lp
@@ -84,6 +84,8 @@ Gym / week 1 (total)                           14338.0     14338.0
 Gym / week 2 (total)                           14933.0     15173.0
 
 whole program                                  29271.0     29511.0
+
+No dead code
 ```
 
 Exportação para calendário (`.ics`), para importar no Google Calendar, Outlook ou Apple Calendar (Secção 7.1):
@@ -111,6 +113,7 @@ liftplan/                   pacote Python
     control_flow.py         grafo de fluxo de controlo (CFG): ordem de execução, métricas e DOT
   analysis/                 análises estáticas
     volume_range.py         intervalo de volume (interpretação abstrata)
+    dead_code.py            código morto: ramos e ciclos que nunca correm
   calendar_export/          transformação: exportação para calendário
     ics.py                  ficheiro iCalendar (.ics) e reconstrução do programa
     training_sheet.py       ficha de treino: o texto de cada sessão, escrito como indicações
@@ -149,6 +152,7 @@ TODO.md                     o que falta fazer na Parte II
    - 5.2 Atributos dos exercícios
 6. Análise Estática
    - 6.1 Intervalo de volume
+   - 6.2 Código morto
 7. Transformação
    - 7.1 Exportação para calendário (iCalendar)
 
@@ -825,6 +829,68 @@ Como a LiftPlan é estruturada (não há saltos) e todos os ciclos têm contagem
 - A condição de um `if` não restringe as variáveis dentro do ramo: em `if (x > 5) { ... }`, `x` continua com o intervalo todo.
 - Ciclos com mais de 1000 voltas não são desenrolados. As variáveis que mudam no corpo passam a "qualquer valor", e o máximo pode ficar infinito (`inf`).
 - Os limites de `last_rpe` e `fatigue` são uma escolha; outros limites dariam outros intervalos.
+
+## 6.2 Código morto
+
+**Propósito.** Encontrar partes de um plano que nunca correm. Num plano de treino, isso quer dizer exercícios que o atleta nunca vai fazer, quase sempre por engano do treinador:
+
+- um ramo de um `if` cuja condição dá sempre o mesmo resultado, por exemplo `fatigue > 10` quando a fadiga vai de 0 a 10, ou uma condição sobre uma constante;
+- um `repeat` ou `circuit` que dá 0 voltas.
+
+São **avisos**, não erros: o programa continua válido. O comando `analyze` mostra-os depois da tabela de volumes.
+
+**Abordagem.** Reutiliza a interpretação abstrata da Secção 6.1 (`liftplan/analysis/dead_code.py`), que já calcula os valores possíveis de cada condição e de cada número de voltas. Durante essa execução, guarda-se:
+
+- para cada `if`, a junção dos valores lógicos que a condição teve em todas as vezes que foi avaliada (em todas as sessões e voltas de ciclo). Se for sempre `{false}`, o ramo `then` nunca corre; se for sempre `{true}` e houver `else`, é o `else` que nunca corre;
+- para cada ciclo, a junção dos intervalos do número de voltas. Se o máximo for 0 ou menos, o corpo nunca corre.
+
+Um `if` sempre verdadeiro sem `else` não é código morto: tudo corre, a condição é só desnecessária. O código dentro de um ramo ou ciclo que nunca corre nem chega a ser analisado, por isso cada caso dá um só aviso.
+
+**Pressupostos.** Os mesmos da Secção 6.1: `last_rpe` em [1, 10], `fatigue` em [0, 10], e um programa sem erros semânticos.
+
+**Resultados.** Os três exemplos válidos não têm código morto. Neste rascunho há três casos:
+
+```text
+program Draft {
+    const deload : bool = false;
+    exercise Squat { category: "legs" }
+    routine R {
+        week 1 {
+            monday {
+                session "Legs" {
+                    if (fatigue > 10) {          // fatigue only goes up to 10
+                        rest 5 min;
+                    }
+                    if (deload) {
+                        do Squat sets 3 reps 5 load 60 kg;
+                    } else {
+                        do Squat sets 5 reps 5 load 100 kg;
+                    }
+                    repeat 0 times {
+                        do Squat sets 1 reps 10 load 40 kg;
+                    }
+                }
+            }
+        }
+    }
+}
+```
+
+```text
+line 8: warning: the condition is always false, so this if never runs
+line 11: warning: the condition is always false, so only the else part runs
+line 16: warning: this repeat runs 0 times, so its body never runs
+```
+
+Como a análise segue o calendário, também apanha casos que dependem da ordem: um `if (heavy)` na segunda-feira, antes de `heavy` ser alterado pela primeira vez, nunca corre, mesmo que o mesmo teste na sexta-feira já possa correr.
+
+**Evidência.** `tests/test_dead_code.py`: condições impossíveis e constantes, uma condição que depende do atleta (não é aviso), uma condição falsa na primeira volta de um ciclo mas verdadeira na segunda (não é aviso), o caso da segunda-feira acima, `repeat` e `circuit` com 0 voltas, e código morto dentro de código morto (um só aviso).
+
+**Limitações.**
+
+- A análise herda a imprecisão dos intervalos (Secção 6.1). Pode deixar escapar código morto, por exemplo quando a condição depende da relação entre duas variáveis, mas nunca dá um aviso falso: se diz que um ramo nunca corre, é verdade para qualquer execução.
+- Os ciclos com mais de 1000 voltas usam *widening*, o que pode esconder código morto dentro deles.
+- Um aviso diz onde está o problema, mas não o corrige: apagar o ramo ou mudar a condição é uma decisão do treinador.
 
 ---
 
