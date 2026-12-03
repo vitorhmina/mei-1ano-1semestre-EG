@@ -21,12 +21,12 @@ Legenda: ⭐ escolhido (a fazer) · *(opcional)* só se houver tempo
 
 **Implementação**
 - [x] Organizar em pacote `liftplan/` (subpacotes `language`, `flow_graph`, `analysis`, `calendar_export`), `.gitignore`
-- [ ] ⭐ AST próprio (dataclasses criadas por um `Transformer` do Lark) usado por todas as ferramentas, com tipos e símbolos resolvidos
+- [x] ⭐ AST próprio (dataclasses criadas por um `Transformer` do Lark) usado por todas as ferramentas, com tipos e símbolos resolvidos
   - [x] Etapa 1: `liftplan/language/ast.py`, `Transformer` e pretty-printer (`format`), com testes de ida e volta
   - [x] Etapa 2: verificação semântica sobre o AST (tipos e declarações)
   - [x] Etapa 3: CFG, fluxo de dados, análises, ficha de treino e editor sobre o AST
   - [x] Etapa 4: `.ics`, CLI e API sobre o AST; a árvore do Lark só até ao `to_ast`
-  - [ ] Etapa 5: secção do relatório com o diagrama da arquitetura
+  - [x] Etapa 5: secção do relatório com o diagrama da arquitetura (Capítulo 6)
 - [x] Erros de sintaxe legíveis no CLI (ficheiro:linha:coluna + contexto, sem traceback do Lark)
 - [ ] ⭐ Erros semânticos também com coluna
 - [ ] ⭐ Testes `pytest`: um ficheiro válido/inválido por regra semântica (já existem testes para `examples/`)
@@ -88,7 +88,7 @@ Legenda: ⭐ escolhido (a fazer) · *(opcional)* só se houver tempo
 - [ ] *(opcional)* Notebook Jupyter que percorre o pipeline passo a passo
 - [x] Extensão para o VS Code: realce (TextMate), erros e avisos com posição, estrutura e volume por sessão (Secção 8.1)
 - [ ] *(opcional)* Diagnósticos em tempo real via Language Server
-- [ ] ⭐ Explicar a arquitetura no relatório (diagrama: parser → AST → checker → CFG → análises/transformações → CLI)
+- [x] ⭐ Explicar a arquitetura no relatório (diagrama: parser → AST → checker → CFG → análises/transformações → CLI)
 
 ---
 
