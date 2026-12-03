@@ -3,37 +3,40 @@ ag_grammar = r"""
 // LiftPlan attribute grammar
 //
 // Notation
-//   IA(x) / SA(x)  inherited / synthesised attributes of symbol x
-//   ER { ... }     semantic equations of a production
-//   x[1]           left-hand side when x also occurs on the right;
-//                  x[2], ... are the right-hand occurrences
+//   IA(x) / SA(x)    inherited / synthesised attributes of symbol x
+//   ER { ... }       the semantic rules (equations) of a production
+//   x[1], x[2], ...  when x appears more than once, x[1] is the left-hand
+//                    side and x[2], ... are the ones on the right
 //
 // Attributes
-//   env_in/env_out symbol table (list of scopes) before / after a construct
-//   valid          the construct is semantically correct
-//   type, cv       type of an expression and its constant value, if known
-//                  (cv is None whenever the value cannot be known statically)
+//   env_in, env_out  the symbol table (a list of scopes) before / after
+//   valid            this part of the program is correct
+//   type, cv         type of an expression and its constant value
+//                    (cv is None when it can't be known before running)
 //
-// CHECKED (properties that syntax cannot decide)
-//   1. declaration before use; no redeclaration in the same scope
-//   2. only variables are assignable; `do` takes only exercises
-//   3. type compatibility (int is accepted where float is expected)
-//   4. a *known* rpe is in [1, 10]; division by a *constant* zero
-//   5. weeks numbered 1, 2, 3, ...; a day appears once per week;
-//      session names are unique within a day
-//   6. units: a load takes a mass unit (kg, lb), a rest a time unit (s, min);
-//      without a unit the base unit (kg, s) is assumed
+// What it checks (things the syntax alone can't decide)
+//   1. names are declared before they're used, and not twice in one scope
+//   2. only variables can be assigned; `do` only takes exercises
+//   3. types match (an int is fine where a float is expected)
+//   4. a known rpe is between 1 and 10; no division by a constant zero
+//   5. weeks go 1, 2, 3, ...; a day appears once per week; session names
+//      are unique within a day
+//   6. a load takes a mass unit (kg, lb) and a rest a time unit (s, min);
+//      with no unit we assume kg and s
+//   7. an exercise only has the keys category, muscle and equipment, each
+//      at most once; category and muscle take a value from a fixed list
 //
-// DELIBERATELY NOT CHECKED
-//   - values that depend on variables or on last_rpe / fatigue (only
-//     constants have a known value), so e.g. `rpe x` or `/ x` is not range-checked
-//   - sign or magnitude of sets, reps, load and rest (e.g. negative or zero)
-//   - routine names (not inserted in the environment, so duplicates pass)
-//   - the keys of exercise attributes (any identifier is accepted)
-//   - chronological order of the days inside a week
+// What it doesn't check, on purpose
+//   - anything that depends on a variable or on last_rpe / fatigue: only
+//     constants have a known value, so `rpe x` or `/ x` can't be checked
+//   - whether sets, reps, load and rest are positive
+//   - duplicate routine names (routines don't go into the environment)
+//   - the value of equipment (any text: there are too many kinds to list)
+//   - whether the days of a week are written in order
 //
-// L-attributed: inherited attributes depend only on the parent and on left
-// siblings, so one left-to-right depth-first pass evaluates everything.
+// The grammar is L-attributed: inherited attributes only depend on the
+// parent and on siblings to the left, so a single left-to-right pass over
+// the tree computes everything. That pass is liftplan/language/checker.py.
 // =====================================================================
 
 // ---------- attribute declarations ----------
@@ -50,9 +53,9 @@ SA(var_decl, const_decl, exercise_decl) { env_out : list, valid : bool }
 SA(type)   { t : str }
 
 IA(attrs)  { env_in : list }
-SA(attrs)  { valid : bool }
+SA(attrs)  { keys : set, valid : bool }
 IA(attr)   { env_in : list }
-SA(attr)   { valid : bool }
+SA(attr)   { key : str, valid : bool }
 
 IA(routine_decl) { env_in : list }
 SA(routine_decl) { valid : bool }
@@ -91,9 +94,9 @@ IA(expr, or_e, and_e, not_e, rel_e, add_e, mul_e, unary_e, atom) { env_in : list
 SA(expr, or_e, and_e, not_e, rel_e, add_e, mul_e, unary_e, atom) { type : str, cv : any, valid : bool }
 
 // ---------- program and declarations ----------
-// The environment flows left to right through the declarations: a name is
-// visible only after its declaration, so an exercise declared AFTER a
-// routine cannot be used inside it.
+// The environment flows left to right through the declarations: a name only
+// exists after it's declared, so an exercise declared after a routine can't
+// be used inside it.
 start : "program" ID "{" decls "}"
 ER {
     decls.env_in = push(BUILTINS);             // last_rpe and fatigue are predefined
@@ -103,7 +106,7 @@ ER {
 decls : decls decl
 ER {
     decls[2].env_in  = decls[1].env_in;
-    decl.env_in      = decls[2].env_out;       // environment left by the previous declarations
+    decl.env_in      = decls[2].env_out;       // what the declarations before it left
     decls[1].env_out = decl.env_out;
     decls[1].valid   = decls[2].valid and decl.valid;
 }
@@ -134,26 +137,26 @@ ER {
 | routine_decl
 ER {
     routine_decl.env_in = decl.env_in;
-    decl.env_out        = decl.env_in;         // a routine declares no name: not checked for duplicates
+    decl.env_out        = decl.env_in;         // routines don't add a name, so duplicates aren't caught
     decl.valid          = routine_decl.valid;
 }
 
-// Redeclaration is only an error in the SAME scope (declared_here); an inner
-// block may shadow an outer name, including the predefined ones.
-// The initialiser is evaluated with env_in, so `var y : int = y;` fails:
-// the new name is not yet visible in its own initialiser.
+// Declaring a name twice is only an error in the same scope (declared_here);
+// an inner block can shadow an outer name, even last_rpe or fatigue.
+// The initialiser is checked with env_in, so `var y : int = y;` fails: the
+// new name isn't visible yet in its own initialiser.
 var_decl : "var" ID ":" type "=" expr ";"
 ER {
     expr.env_in = var_decl.env_in;
     var_decl.valid = expr.valid
                      and not declared_here(var_decl.env_in, str(ID))
                      and compat(type.t, expr.type);
-    var_decl.env_out = insert(var_decl.env_in, str(ID), (type.t, "var", None));   // cv = None: a variable may change
+    var_decl.env_out = insert(var_decl.env_in, str(ID), (type.t, "var", None));   // no cv: a variable can change
 }
 
-// Same checks as var_decl, but the constant keeps its value (cv), so it can be
-// used by later expressions and by the volume computation. If the initialiser
-// has the wrong type, no value is stored.
+// Same checks as var_decl, but a constant keeps its value (cv), so later
+// expressions and the volume can use it. With a wrongly typed initialiser we
+// don't store a value.
 const_decl : "const" ID ":" type "=" expr ";"
 ER {
     expr.env_in = const_decl.env_in;
@@ -169,8 +172,8 @@ type : T_INT    ER { type.t = "int"; }
      | T_BOOL   ER { type.t = "bool"; }
      | T_STRING ER { type.t = "string"; }
 
-// An exercise has no type: it is stored with role "exercise", so it can only
-// be used by `do` and never as a value.
+// An exercise has no type. It's stored with kind "exercise", so `do` can use
+// it but an expression can't.
 exercise_decl : "exercise" ID "{" attrs "}"
 ER {
     attrs.env_in = exercise_decl.env_in;
@@ -179,65 +182,83 @@ ER {
     exercise_decl.env_out = insert(exercise_decl.env_in, str(ID), (None, "exercise", None));
 }
 
+// keys collects the keys seen so far, so the same key can't be given twice.
 attrs : attrs "," attr
 ER {
     attrs[2].env_in = attrs[1].env_in;
     attr.env_in     = attrs[1].env_in;
-    attrs[1].valid  = attrs[2].valid and attr.valid;
+    attrs[1].keys   = attrs[2].keys | {attr.key};
+    attrs[1].valid  = attrs[2].valid and attr.valid
+                      and attr.key not in attrs[2].keys;
 }
 | attr
 ER {
     attr.env_in = attrs.env_in;
+    attrs.keys  = {attr.key};
     attrs.valid = attr.valid;
 }
 
-// Checked: the VALUE must be a string. Not checked: the KEY (a mistyped key
-// such as `catgory` is accepted).
+// The key must be one we know and the value a string. For category and
+// muscle the value must also be in the key's list, but only when it's known
+// (a literal or a constant); equipment (None in the table) takes any text.
+//
+//   ATTRS = { "category":  ["chest", "back", "shoulders", "arms", "legs",
+//                           "core", "full body"],
+//             "muscle":    ["chest", "lats", "upper back", "lower back",
+//                           "traps", "shoulders", "biceps", "triceps",
+//                           "forearms", "abs", "obliques", "quads",
+//                           "hamstrings", "glutes", "calves"],
+//             "equipment": None }
 attr : ID ":" expr
 ER {
     expr.env_in = attr.env_in;
-    attr.valid  = expr.valid and (expr.type == "string" or expr.type == "error");
+    attr.key    = str(ID);
+    attr.valid  = expr.valid
+                  and attr.key in ATTRS
+                  and (expr.type == "string" or expr.type == "error")
+                  and (ATTRS[attr.key] is None or expr.cv is None
+                       or expr.cv in ATTRS[attr.key]);
 }
 
 // ---------- routine / week / day / session ----------
-// Structural constraints are passed between siblings through inherited
-// attributes (expected, seen) that are computed from the LEFT siblings.
+// The structure rules (week numbers, repeated days and sessions) pass
+// information between siblings through inherited attributes (expected, seen)
+// worked out from the siblings on the left.
 routine_decl : "routine" ID "{" weeks "}"
 ER {
     weeks.env_in       = routine_decl.env_in;
     routine_decl.valid = weeks.valid;
 }
 
-// Weeks must be exactly 1, 2, 3, ...: skipping or repeating a number is an error.
+// Weeks must go 1, 2, 3, ...: skipping or repeating a number is an error.
 weeks : weeks week
 ER {
     weeks[2].env_in = weeks[1].env_in;
     week.env_in     = weeks[1].env_in;
-    week.expected   = weeks[2].count + 1;      // next number, from the weeks on the left
+    week.expected   = weeks[2].count + 1;      // one more than the weeks before it
     weeks[1].count  = weeks[2].count + 1;
     weeks[1].valid  = weeks[2].valid and week.valid;
 }
 | week
 ER {
     week.env_in   = weeks.env_in;
-    week.expected = 1;                         // the first week must be week 1
+    week.expected = 1;                         // the first week has to be week 1
     weeks.count   = 1;
     weeks.valid   = week.valid;
 }
 
 week : "week" INT "{" days "}"
 ER {
-    days.env_in = push(week.env_in);           // week scope; only blocks declare names, so it stays empty
+    days.env_in = push(week.env_in);           // week scope; stays empty, only blocks declare names
     week.valid  = (int(INT) == week.expected) and days.valid;
 }
 
-// Each day may appear once per week, in ANY order (no chronological check).
-// A day opens no scope of its own.
+// A day can appear once per week, in any order. A day doesn't open a scope.
 days : days day
 ER {
     days[2].env_in = days[1].env_in;
     day.env_in     = days[1].env_in;
-    day.seen       = days[2].names;            // days already used in this week
+    day.seen       = days[2].names;            // the days already used this week
     days[1].names  = days[2].names | set([day.name]);
     days[1].valid  = days[2].valid and day.valid;
 }
@@ -256,13 +277,13 @@ ER {
     day.valid       = (day.name not in day.seen) and sessions.valid;
 }
 
-// Several sessions per day are allowed; their names must differ within the day
-// (the same name may be reused on another day or in another week).
+// A day can have several sessions, as long as their names differ (the same
+// name can be used again on another day).
 sessions : sessions session
 ER {
     sessions[2].env_in = sessions[1].env_in;
     session.env_in     = sessions[1].env_in;
-    session.seen       = sessions[2].names;    // sessions already in this day
+    session.seen       = sessions[2].names;    // the sessions already in this day
     sessions[1].names  = sessions[2].names | set([session.name]);
     sessions[1].valid  = sessions[2].valid and session.valid;
 }
@@ -277,14 +298,14 @@ ER {
 session : "session" STRING block
 ER {
     block.env_in  = session.env_in;
-    session.name  = str(STRING).strip('"');    // quotes are not part of the name
+    session.name  = str(STRING).strip('"');    // without the quotes
     session.valid = (session.name not in session.seen) and block.valid;
 }
 
 // ---------- statements ----------
-// A block opens a new scope: declarations inside it are visible in the
-// following statements and disappear when the block ends. This is the
-// scope of sessions and of the bodies of if / else / repeat / circuit.
+// A block opens a new scope: what's declared inside is visible to the
+// statements after it and gone when the block ends. Sessions and the bodies
+// of if / else / repeat / circuit are blocks.
 block : "{" stmts "}"
 ER {
     stmts.env_in = push(block.env_in);
@@ -294,7 +315,7 @@ ER {
 stmts : stmts stmt
 ER {
     stmts[2].env_in  = stmts[1].env_in;
-    stmt.env_in      = stmts[2].env_out;       // environment left by the previous statements
+    stmt.env_in      = stmts[2].env_out;       // what the statements before it left
     stmts[1].env_out = stmt.env_out;
     stmts[1].valid   = stmts[2].valid and stmt.valid;
 }
@@ -304,8 +325,8 @@ ER {
     stmts.valid   = True;
 }
 
-// Only declarations change the environment; every other statement passes
-// env_in through unchanged.
+// Only declarations change the environment; the other statements pass
+// env_in straight through.
 stmt : var_decl
 ER { var_decl.env_in = stmt.env_in;
      stmt.env_out = var_decl.env_out;   stmt.valid = var_decl.valid; }
@@ -331,8 +352,8 @@ ER { repeat.env_in = stmt.env_in;
 ER { circuit.env_in = stmt.env_in;
      stmt.env_out = stmt.env_in;        stmt.valid = circuit.valid; }
 
-// The target must be a declared VARIABLE: constants, exercises and the
-// predefined last_rpe / fatigue are rejected even though they are declared.
+// You can only assign to a variable: constants, exercises, last_rpe and
+// fatigue are all declared, but can't be assigned.
 assign : ID "=" expr ";"
 ER {
     expr.env_in  = assign.env_in;
@@ -342,9 +363,8 @@ ER {
                    and compat(type_of(assign.env_in, str(ID)), expr.type);
 }
 
-// `do` needs a declared exercise; sets and reps must be INTEGERS (2.5 is
-// rejected). Not checked: positive values, or that the exercise name is
-// spelled consistently with its attributes.
+// `do` needs a declared exercise, and sets and reps must be ints (2.5 sets
+// is an error). We don't check that they're positive.
 perform : "do" ID "sets" expr "reps" expr loadopt rpeopt ";"
 ER {
     expr[1].env_in = perform.env_in;
@@ -357,8 +377,8 @@ ER {
                      and loadopt.valid and rpeopt.valid;
 }
 
-// load must be numeric (int or float) and its unit, if given, a mass unit.
-// cv is passed up in kg because the volume uses it; no sign is checked.
+// A load is a number (int or float) with an optional mass unit. cv goes up in
+// kg, since that's what the volume uses.
 //   MASS = {"kg": 1, "lb": 0.45359237}     TIME = {"s": 1, "min": 60}
 loadopt : "load" expr unitopt
 ER {
@@ -370,13 +390,12 @@ ER {
 }
 |
 ER {
-    loadopt.cv    = 1;                         // no load: bodyweight, factor 1
+    loadopt.cv    = 1;                         // no load: bodyweight, counts as 1
     loadopt.valid = True;
 }
 
-// The range [1, 10] is checked ONLY when the value is known (cv is not None):
-// `rpe 15` is rejected, but `rpe x` with a variable x passes. rpe may be a
-// float (e.g. 7.5).
+// The [1, 10] range is only checked when we know the value: `rpe 15` is an
+// error, `rpe x` with a variable x isn't. rpe can be a float, like 7.5.
 rpeopt : "rpe" expr
 ER {
     expr.env_in   = rpeopt.env_in;
@@ -393,21 +412,22 @@ ER {
 rest : "rest" expr unitopt ";"
 ER {
     expr.env_in = rest.env_in;
-    rest.valid  = expr.valid and numeric(expr.type)    // no sign is checked
+    rest.valid  = expr.valid and numeric(expr.type)    // the sign isn't checked
                   and (unitopt.unit is None or unitopt.unit in TIME);
 }
 
-// The grammar accepts any unit after any value; which unit fits is semantic,
-// so `rest 90 kg` is reported as a unit error, not a syntax error.
+// The grammar takes any unit after any value; whether it's the right kind of
+// unit is a semantic check, so `rest 90 kg` is a unit error, not a syntax
+// error.
 // factor(U, u) = U[u] if u is not None else 1
 unitopt : UNIT
 ER { unitopt.unit = str(UNIT); }
 |
 ER { unitopt.unit = None; }
 
-// The condition must be bool. Each block opens its own scope, so a name
-// declared in one branch is not visible in the other. Two productions
-// because the else branch is optional.
+// The condition must be a bool. Each branch is its own block, so a name
+// declared in one isn't visible in the other. Two productions because the
+// else is optional.
 if_stmt : "if" "(" expr ")" block
 ER {
     expr.env_in    = if_stmt.env_in;
@@ -423,8 +443,8 @@ ER {
                       and block[1].valid and block[2].valid;
 }
 
-// Counts must be INTEGERS. circuit has exactly the same equations as repeat;
-// they differ only in domain meaning.
+// The count must be an int. circuit has the same equations as repeat; the
+// difference is only what they mean to the athlete.
 repeat : "repeat" expr "times" block
 ER {
     expr.env_in   = repeat.env_in;
@@ -440,22 +460,21 @@ ER {
 }
 
 // ---------- expressions ----------
-// Types and constant values (cv) are synthesised bottom-up; env_in is
-// inherited top-down so identifiers can be looked up. The rules that only
-// copy attributes up the precedence layers (expr, or_e, ... unary_e : atom)
-// are kept for completeness.
+// Types and constant values go up the tree; env_in comes down so names can
+// be looked up. The rules that only copy attributes from one precedence
+// level to the next (expr : or_e, ...) are here for completeness.
 //
-// The special type "error" marks an ill-formed expression. It is accepted by
-// compat, numeric, integer and boolean, so ONE mistake produces ONE error
-// instead of a cascade.
+// The type "error" marks a broken expression. compat, numeric, integer and
+// boolean all accept it, so one mistake gives one error message instead of
+// a chain of them.
 expr : or_e
 ER {
     or_e.env_in = expr.env_in;
     expr.type = or_e.type;  expr.cv = or_e.cv;  expr.valid = or_e.valid;
 }
 
-// and / or / not need bool operands and always yield bool; their value is
-// never folded (cv = None).
+// and / or / not take bools and give a bool; we don't work out their value
+// in advance (cv = None).
 or_e : and_e
 ER {
     and_e.env_in = or_e.env_in;
@@ -499,8 +518,8 @@ ER {
     not_e[1].valid  = not_e[2].valid and boolean(not_e[2].type);
 }
 
-// < <= > >= need numeric operands; == and != also accept two operands of the
-// SAME type (so two strings or two bools can be compared for equality).
+// < <= > >= need numbers; == and != also work on two values of the same
+// type, so two strings or two bools can be compared.
 rel_e : add_e
 ER {
     add_e.env_in = rel_e.env_in;
@@ -516,9 +535,9 @@ ER {
                   and comparable(str(RELOP), add_e[1].type, add_e[2].type);
 }
 
-// Arithmetic needs numeric operands. The result is int only if BOTH operands
-// are int, otherwise float. The value is folded only when both operands are
-// known; integer division truncates (fold uses // for int).
+// Arithmetic needs numbers. The result is an int only if both sides are
+// ints, otherwise a float. The value is worked out when both sides are known;
+// int division rounds down (fold uses // for ints).
 add_e : mul_e
 ER {
     mul_e.env_in = add_e.env_in;
@@ -565,7 +584,7 @@ ER {
     mul_e[1].cv     = fold("/", mul_e[1].type, mul_e[2].cv, unary_e.cv);
     mul_e[1].valid  = mul_e[2].valid and unary_e.valid
                       and numeric(mul_e[2].type) and numeric(unary_e.type)
-                      and (unary_e.cv != 0);   // only a CONSTANT zero divisor is caught (x / y passes)
+                      and (unary_e.cv != 0);   // only a constant 0 is caught; x / y gets through
 }
 
 unary_e : atom
@@ -581,16 +600,15 @@ ER {
     unary_e[1].valid  = unary_e[2].valid and numeric(unary_e[2].type);
 }
 
-// Literals have a fixed type and value. An identifier takes its type from the
-// environment, and its value ONLY if it is a constant (variables give
-// cv = None). Using an exercise name as a value is rejected. An undeclared
-// name gets type "error" and valid = False.
+// Literals have a fixed type and value. A name gets its type from the
+// environment, and its value only if it's a constant. An exercise can't be
+// used as a value. An undeclared name gets type "error" and valid = False.
 atom : INT
 ER { atom.type = "int";    atom.cv = int(INT);     atom.valid = True; }
 | FLOAT
 ER { atom.type = "float";  atom.cv = float(FLOAT); atom.valid = True; }
 | STRING
-ER { atom.type = "string"; atom.cv = None;         atom.valid = True; }
+ER { atom.type = "string"; atom.cv = str(STRING)[1:-1]; atom.valid = True; }
 | "true"
 ER { atom.type = "bool";   atom.cv = None;         atom.valid = True; }
 | "false"

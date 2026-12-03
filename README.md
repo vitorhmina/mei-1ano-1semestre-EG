@@ -21,7 +21,7 @@ Universidade do Minho, Escola de Engenharia
 Requer Python 3.8+.
 
 ```bash
-pip install -r requirements.txt
+pip install lark pytest
 python -m liftplan check examples/gym_split.lp
 ```
 
@@ -43,15 +43,15 @@ python -m liftplan check examples/first_draft.lp
 ```
 
 ```text
+line 2: unknown attribute 'equpment' (did you mean 'equipment'?)
 line 7: 'Deadlift' is not a declared exercise
-line 8: rpe 15 out of range [1, 10]
 ...
 ```
 
 Grafo de fluxo de controlo (CFG) em DOT, com as métricas de cada sessão:
 
 ```bash
-python -m liftplan cfg examples/leg_day.lp -o out/leg_day.dot
+python -m liftplan graph examples/leg_day.lp -o out/leg_day.dot
 ```
 
 ```text
@@ -62,11 +62,15 @@ whole program                                19   24    6    7
 
 Com o [Graphviz](https://graphviz.org/) instalado, `-o out/leg_day.svg` (ou `.png`, `.pdf`) desenha logo o grafo. Sem `-o`, o DOT vai para o ecrã.
 
-Intervalo de volume [mín, máx] de cada sessão, semana e do programa, sobre todos os caminhos de execução (Secção 6.1):
+Análises estáticas: cada uma pode correr sozinha, ou as duas juntas com `analyze`:
 
 ```bash
-python -m liftplan analyze examples/gym_split.lp
+python -m liftplan volume examples/gym_split.lp       # intervalo de volume (Secção 6.1)
+python -m liftplan dead-code examples/dead_code.lp    # código morto (Secção 6.2)
+python -m liftplan analyze examples/gym_split.lp      # as duas
 ```
+
+Saída de `analyze`: o intervalo de volume [mín, máx] de cada sessão, semana e do programa, sobre todos os caminhos de execução, seguido do código morto, se houver:
 
 ```text
 Volume range [min, max] in kg, over every execution path
@@ -84,6 +88,8 @@ Gym / week 1 (total)                           14338.0     14338.0
 Gym / week 2 (total)                           14933.0     15173.0
 
 whole program                                  29271.0     29511.0
+
+No dead code
 ```
 
 Exportação para calendário (`.ics`), para importar no Google Calendar, Outlook ou Apple Calendar (Secção 7.1):
@@ -101,20 +107,26 @@ Testes: `python -m pytest`
 ### Estrutura do repositório
 
 ```text
-liftplan/                 pacote Python
-  grammar.lark            gramática (Lark, LALR)
-  checker.py              análise semântica (gramática de atributos) e volume
-  calendar.py             ordem de execução: declarações globais e sessões pelo calendário
-  cfg.py                  grafo de fluxo de controlo (CFG), métricas e DOT
-  volume.py               análise estática: intervalo de volume (interpretação abstrata)
-  ical.py                 transformação: exportação para iCalendar (.ics) e reconstrução
-  __main__.py             interface de linha de comandos
-examples/                 programas LiftPlan (.lp) válidos e inválidos
-tests/                    testes (pytest)
+liftplan/                   pacote Python
+  cli.py                    linha de comandos (`python -m liftplan`)
+  language/                 a linguagem (Parte I)
+    grammar.lark            gramática (Lark, LALR)
+    parser.py               analisador sintático gerado pelo Lark a partir da gramática
+    checker.py              análise semântica (gramática de atributos) e volume garantido
+  flow_graph/               grafos do programa (representação intermédia)
+    control_flow.py         grafo de fluxo de controlo (CFG): ordem de execução, métricas e DOT
+  analysis/                 análises estáticas
+    volume_range.py         intervalo de volume (interpretação abstrata)
+    dead_code.py            código morto: ramos e ciclos que nunca correm
+  calendar_export/          transformação: exportação para calendário
+    ics.py                  ficheiro iCalendar (.ics) e reconstrução do programa
+    training_sheet.py       ficha de treino: o texto de cada sessão, escrito como indicações
+examples/                   programas LiftPlan (.lp) de exemplo, válidos e com erros
+tests/                      testes (pytest)
 docs/
-  attribute_grammar.lark  especificação completa da gramática de atributos
-  fase1/                  entrega da Fase 1 (relatório em PDF e apresentação)
-TODO.md                   o que falta fazer na Parte II
+  attribute_grammar.lark    especificação completa da gramática de atributos
+  fase1/                    entrega da Fase 1 (relatório em PDF e apresentação)
+TODO.md                     o que falta fazer na Parte II
 ```
 
 ---
@@ -141,8 +153,10 @@ TODO.md                   o que falta fazer na Parte II
    - 4.3 Limitações
 5. Alterações à Linguagem (Parte II)
    - 5.1 Unidades
+   - 5.2 Atributos dos exercícios
 6. Análise Estática
    - 6.1 Intervalo de volume
+   - 6.2 Código morto
 7. Transformação
    - 7.1 Exportação para calendário (iCalendar)
 
@@ -188,11 +202,11 @@ O primeiro exemplo é o plano de ginásio de uma pessoa comum: três treinos por
 ```text
 program MyGymPlan {
     // my current working weights
-    var bench : float = 60.0;
-    var squat : float = 70.0;
+    var bench_weight : float = 60.0;
+    var squat_weight : float = 70.0;
 
     exercise BenchPress     { category: "chest", equipment: "barbell" }
-    exercise InclineDbPress { category: "chest", equipment: "dumbbells" }
+    exercise InclineDumbbellPress { category: "chest", equipment: "dumbbells" }
     exercise TricepPushdown { category: "arms", equipment: "cable" }
     exercise LatPulldown    { category: "back", equipment: "machine" }
     exercise SeatedRow      { category: "back", equipment: "cable" }
@@ -200,19 +214,19 @@ program MyGymPlan {
     exercise Squat          { category: "legs", equipment: "barbell" }
     exercise LegPress       { category: "legs", equipment: "machine" }
     exercise ShoulderPress  { category: "shoulders", equipment: "dumbbells" }
-    exercise Crunch         { category: "abs" }
-    exercise LegRaise       { category: "abs" }
+    exercise Crunch         { category: "core" }
+    exercise LegRaise       { category: "core" }
 
     routine Gym {
         week 1 {
             monday {
                 session "Chest & Triceps" {
-                    do BenchPress sets 4 reps 8 load bench kg rpe 8;
+                    do BenchPress sets 4 reps 8 load bench_weight kg rpe 8;
                     if (last_rpe <= 7.0) {            // felt easy: go up next time
-                        bench = bench + 2.5;
+                        bench_weight = bench_weight + 2.5;
                     }
                     rest 2 min;
-                    do InclineDbPress sets 3 reps 10 load 20.0 kg;
+                    do InclineDumbbellPress sets 3 reps 10 load 20.0 kg;
                     rest 90 s;
                     do TricepPushdown sets 3 reps 12 load 25.0 kg;
                 }
@@ -228,9 +242,9 @@ program MyGymPlan {
             }
             friday {
                 session "Legs & Shoulders" {
-                    do Squat sets 4 reps 8 load squat kg rpe 8;
+                    do Squat sets 4 reps 8 load squat_weight kg rpe 8;
                     if (last_rpe <= 7.0) {
-                        squat = squat + 5.0;
+                        squat_weight = squat_weight + 5.0;
                     }
                     rest 2 min;
                     do LegPress sets 3 reps 12 load 120.0 kg;
@@ -247,12 +261,12 @@ program MyGymPlan {
         week 2 {
             monday {
                 session "Chest & Triceps" {
-                    do BenchPress sets 4 reps 8 load bench kg rpe 8;
+                    do BenchPress sets 4 reps 8 load bench_weight kg rpe 8;
                     if (last_rpe <= 7.0) {
-                        bench = bench + 2.5;
+                        bench_weight = bench_weight + 2.5;
                     }
                     rest 2 min;
-                    do InclineDbPress sets 3 reps 10 load 22.0 kg;
+                    do InclineDumbbellPress sets 3 reps 10 load 22.0 kg;
                     rest 90 s;
                     do TricepPushdown sets 3 reps 12 load 25.0 kg;
                 }
@@ -268,7 +282,7 @@ program MyGymPlan {
             }
             friday {
                 session "Legs & Shoulders" {
-                    do Squat sets 4 reps 8 load squat kg rpe 8;
+                    do Squat sets 4 reps 8 load squat_weight kg rpe 8;
                     rest 2 min;
                     do LegPress sets 3 reps 12 load 130.0 kg;
                     rest 90 s;
@@ -287,7 +301,7 @@ program MyGymPlan {
 
 *Listagem 1: Programa `MyGymPlan` (ficheiro `examples/gym_split.lp`).*
 
-O volume de uma prescrição é `sets * reps * load` (sem `load`, vale 1). Diz-se "garantido" porque só conta o que se sabe antes de executar. As séries de supino e de agachamento usam as variáveis `bench` e `squat`, que podem mudar com o `if`, por isso não entram na conta; as outras cargas são literais. Cada sessão pertence a um dia da semana, o que permite exportar o plano para um calendário (Secção 7.1). Os volumes garantidos são:
+O volume de uma prescrição é `sets * reps * load` (sem `load`, vale 1). Diz-se "garantido" porque só conta o que se sabe antes de executar. As séries de supino e de agachamento usam as variáveis `bench_weight` e `squat_weight`, que podem mudar com o `if`, por isso não entram na conta; as outras cargas são literais. Cada sessão pertence a um dia da semana, o que permite exportar o plano para um calendário (Secção 7.1). Os volumes garantidos são:
 
 | Semana | Sessão | Cálculo | Volume |
 |---|---|---|---:|
@@ -476,6 +490,7 @@ A gramática do Capítulo 2 só verifica a **forma** de um programa. Não sabe, 
 | Valores | Não se divide por uma constante igual a zero. Um `rpe` conhecido está entre 1 e 10. |
 | Estrutura | As semanas são numeradas 1, 2, 3, ... por ordem. |
 | | Cada dia aparece no máximo uma vez por semana; os nomes das sessões de um dia são diferentes. |
+| Exercícios | Um exercício só aceita as chaves `category`, `muscle` e `equipment`, cada uma no máximo uma vez; `category` e `muscle` só aceitam valores de uma lista (Secção 5.2). |
 | Métrica | Volume garantido de cada sessão e do programa (Secção 3.4). |
 
 *Tabela 5: Propriedades semânticas que a sintaxe não decide.*
@@ -628,7 +643,7 @@ Exemplo, com `const a : int = 2; var b : float = a * 1.5;` num bloco:
 
 ## 3.4 Volume garantido
 
-O `vol` calcula o volume de treino. O volume de um `do` é `sets * reps * load`, com a carga em kg (`lb` é convertido, 1 lb = 0.45359237 kg; sem `load`, usa-se 1). Conta só o que se sabe antes de executar, por isso é um **mínimo garantido**: valores que dependem de variáveis ou de `last_rpe` não entram. As suas equações estão aqui e em `liftplan/checker.py`, mas não em `docs/attribute_grammar.lark`.
+O `vol` calcula o volume de treino. O volume de um `do` é `sets * reps * load`, com a carga em kg (`lb` é convertido, 1 lb = 0.45359237 kg; sem `load`, usa-se 1). Conta só o que se sabe antes de executar, por isso é um **mínimo garantido**: valores que dependem de variáveis ou de `last_rpe` não entram. As suas equações estão aqui e em `liftplan/language/checker.py`, mas não em `docs/attribute_grammar.lark`.
 
 ```text
 perform.vol  = expr[1].cv * expr[2].cv * loadopt.cv
@@ -646,7 +661,7 @@ Sessões, dias, semanas e o programa somam os volumes das suas partes.
 
 ## 3.5 Implementação
 
-A gramática de atributos foi implementada em Python, com a biblioteca Lark (`liftplan/checker.py`). O programa percorre a árvore uma vez, com uma função por regra:
+A gramática de atributos foi implementada em Python, com a biblioteca Lark (`liftplan/language/checker.py`). O programa percorre a árvore uma vez, com uma função por regra:
 
 - O ambiente é uma pilha: `push` ao entrar num bloco, `pop` ao sair.
 - `type` e `cv` são o resultado da função de cada expressão, e `vol` o das instruções.
@@ -725,6 +740,61 @@ ER { rest.valid = expr.valid and numeric(expr.type)
 
 Testes: `tests/test_units.py`.
 
+## 5.2 Atributos dos exercícios
+
+Na Parte I, um exercício aceitava qualquer chave com qualquer texto, por isso um erro como `catgory: "chest"` passava despercebido. Agora as chaves e os valores são verificados:
+
+| Chave | Valores aceites |
+|---|---|
+| `category` | `chest`, `back`, `shoulders`, `arms`, `legs`, `core`, `full body` |
+| `muscle` | `chest`, `lats`, `upper back`, `lower back`, `traps`, `shoulders`, `biceps`, `triceps`, `forearms`, `abs`, `obliques`, `quads`, `hamstrings`, `glutes`, `calves` |
+| `equipment` | qualquer texto |
+
+Por exemplo, estas declarações:
+
+```text
+program P {
+    exercise Squat { category: "legs", equpment: "barbell" }
+    exercise Row   { category: "back" }
+    exercise Lunge { category: "legz" }
+    exercise Plank { category: "core", category: "abs" }
+    ...
+```
+
+dão estes erros:
+
+```text
+line 2: unknown attribute 'equpment' (did you mean 'equipment'?)
+line 4: 'legz' is not a valid category (did you mean 'legs'?)
+line 5: attribute 'category' given twice
+line 5: 'abs' is not a valid category
+```
+
+Decisões:
+
+- **O equipamento é texto livre.** Há demasiados tipos de equipamento (barra, halteres, máquinas, elásticos, barra de porta, ...) para uma lista fixa ser útil; uma lista curta obrigaria a escrever o que não se tem.
+- **Nenhuma chave é obrigatória.** Os programas da Parte I continuam válidos, desde que usem valores da lista.
+- **A gramática não muda.** As chaves continuam a ser `ID` e os valores expressões; a verificação é semântica, para dar mensagens claras com uma sugestão (`did you mean ...?`) em vez de um erro de sintaxe.
+- **Só se verifica um valor conhecido.** Um texto literal ou uma constante é verificado; uma variável só tem valor durante a execução, por isso é aceite. Para isso, um texto literal passa a ter valor constante (`cv`), tal como os números.
+
+Na gramática de atributos, `attr` sintetiza a sua chave (`key`) e `attrs` o conjunto das chaves já vistas (`keys`), o que permite detetar chaves repetidas:
+
+```text
+attrs : attrs "," attr
+ER { attrs[1].keys  = attrs[2].keys | {attr.key};
+     attrs[1].valid = attrs[2].valid and attr.valid
+                      and attr.key not in attrs[2].keys; }
+
+attr : ID ":" expr
+ER { attr.key   = str(ID);
+     attr.valid = expr.valid and attr.key in ATTRS
+                  and (expr.type == "string" or expr.type == "error")
+                  and (ATTRS[attr.key] is None or expr.cv is None
+                       or expr.cv in ATTRS[attr.key]); }
+```
+
+Testes: `tests/test_exercises.py`.
+
 ---
 
 # 6 Análise Estática
@@ -733,7 +803,7 @@ Testes: `tests/test_units.py`.
 
 **Propósito.** O volume garantido da Parte I (Secção 3.4) é só um mínimo e é pessimista: uma carga que depende de uma variável conta como 0, e um `if` sem `else` também. Esta análise calcula, para cada sessão, semana e para o programa, um intervalo **[mín, máx]** que contém o volume de *qualquer* execução. Com ele, um treinador sabe quanto trabalho o plano pode pedir no melhor e no pior caso, consoante o `last_rpe` e a `fatigue` do atleta.
 
-**Abordagem.** Interpretação abstrata sobre a árvore, com o domínio dos intervalos (`liftplan/volume.py`). O programa é executado uma vez, pela ordem do calendário (a mesma do CFG, em `liftplan/calendar.py`), mas com valores abstratos:
+**Abordagem.** Interpretação abstrata sobre a árvore, com o domínio dos intervalos (`liftplan/analysis/volume_range.py`). O programa é executado uma vez, pela ordem do calendário (a mesma do CFG: declarações globais, depois as sessões semana a semana, de segunda a domingo), mas com valores abstratos:
 
 | Valor | Abstração |
 |---|---|
@@ -753,9 +823,9 @@ Como a LiftPlan é estruturada (não há saltos) e todos os ciclos têm contagem
 
 **Pressupostos.** Os valores predefinidos são desconhecidos antes do treino, mas limitados: `last_rpe` em [1, 10] (a escala de RPE) e `fatigue` em [0, 10]. Podem mudar a cada leitura. O programa já passou na verificação semântica (Capítulo 3).
 
-**Resultados.** No programa `MyGymPlan` (`examples/gym_split.lp`), o volume garantido não contava as séries de supino e de agachamento, porque as cargas são variáveis. A análise sabe que na semana 1 `bench` vale 60.0 e `squat` 70.0, por isso essas sessões ficam com um valor exato ("Chest & Triceps": `1500 + 4*8*60.0` = **3420.0**). Depois do `if`, cada carga pode ter subido ou não, e na semana 2 a série vale `4*8*[60.0, 62.5]`: a sessão fica em **[3480.0, 3560.0]**, e a de pernas em `5256 + 4*8*[70.0, 75.0]` = **[7496.0, 7656.0]**. No exemplo `leg_day.lp`, a carga do agachamento muda dentro de um `repeat` consoante o `last_rpe`, e há um `circuit` dentro de um `if` sem `else` (só se faz quando não se está cansado). O resultado, **[1800.0, 5060.0]**, é exato: o mínimo é o caminho cansado, com a carga a descer (`8 * (80 + 75 + 70)`), e o máximo o caminho normal, com a carga a subir e o circuito (`8 * (100 + 102.5 + 105) + 2600`).
+**Resultados.** No programa `MyGymPlan` (`examples/gym_split.lp`), o volume garantido não contava as séries de supino e de agachamento, porque as cargas são variáveis. A análise sabe que na semana 1 `bench_weight` vale 60.0 e `squat_weight` 70.0, por isso essas sessões ficam com um valor exato ("Chest & Triceps": `1500 + 4*8*60.0` = **3420.0**). Depois do `if`, cada carga pode ter subido ou não, e na semana 2 a série vale `4*8*[60.0, 62.5]`: a sessão fica em **[3480.0, 3560.0]**, e a de pernas em `5256 + 4*8*[70.0, 75.0]` = **[7496.0, 7656.0]**. No exemplo `leg_day.lp`, a carga do agachamento muda dentro de um `repeat` consoante o `last_rpe`, e há um `circuit` dentro de um `if` sem `else` (só se faz quando o atleta não está cansado, `tired` falso). O resultado, **[1800.0, 5060.0]**, é exato: o mínimo é o caminho cansado, com a carga a descer (`8 * (80 + 75 + 70)`), e o máximo o caminho normal, com a carga a subir e o circuito (`8 * (100 + 102.5 + 105) + 2600`).
 
-**Evidência.** Além de testes com valores calculados à mão, `tests/test_volume.py` corre o mesmo interpretador com valores concretos aleatórios de `last_rpe` e `fatigue` (300 execuções por exemplo, cada uma um só caminho) e verifica que o volume de cada execução fica sempre dentro do intervalo calculado.
+**Evidência.** Além de testes com valores calculados à mão, `tests/test_volume_range.py` corre o mesmo interpretador com valores concretos aleatórios de `last_rpe` e `fatigue` (300 execuções por exemplo, cada uma um só caminho) e verifica que o volume de cada execução fica sempre dentro do intervalo calculado.
 
 **Limitações.**
 
@@ -763,6 +833,68 @@ Como a LiftPlan é estruturada (não há saltos) e todos os ciclos têm contagem
 - A condição de um `if` não restringe as variáveis dentro do ramo: em `if (x > 5) { ... }`, `x` continua com o intervalo todo.
 - Ciclos com mais de 1000 voltas não são desenrolados. As variáveis que mudam no corpo passam a "qualquer valor", e o máximo pode ficar infinito (`inf`).
 - Os limites de `last_rpe` e `fatigue` são uma escolha; outros limites dariam outros intervalos.
+
+## 6.2 Código morto
+
+**Propósito.** Encontrar partes de um plano que nunca correm. Num plano de treino, isso quer dizer exercícios que o atleta nunca vai fazer, quase sempre por engano do treinador:
+
+- um ramo de um `if` cuja condição dá sempre o mesmo resultado, por exemplo `fatigue > 10` quando a fadiga vai de 0 a 10, ou uma condição sobre uma constante;
+- um `repeat` ou `circuit` que dá 0 voltas.
+
+São **avisos**, não erros: o programa continua válido. O comando `dead-code` mostra só estes avisos; `analyze` mostra-os depois da tabela de volumes.
+
+**Abordagem.** Reutiliza a interpretação abstrata da Secção 6.1 (`liftplan/analysis/dead_code.py`), que já calcula os valores possíveis de cada condição e de cada número de voltas. Durante essa execução, guarda-se:
+
+- para cada `if`, a junção dos valores lógicos que a condição teve em todas as vezes que foi avaliada (em todas as sessões e voltas de ciclo). Se for sempre `{false}`, o ramo `then` nunca corre; se for sempre `{true}` e houver `else`, é o `else` que nunca corre;
+- para cada ciclo, a junção dos intervalos do número de voltas. Se o máximo for 0 ou menos, o corpo nunca corre.
+
+Um `if` sempre verdadeiro sem `else` não é código morto: tudo corre, a condição é só desnecessária. O código dentro de um ramo ou ciclo que nunca corre nem chega a ser analisado, por isso cada caso dá um só aviso.
+
+**Pressupostos.** Os mesmos da Secção 6.1: `last_rpe` em [1, 10], `fatigue` em [0, 10], e um programa sem erros semânticos.
+
+**Resultados.** Os três exemplos válidos não têm código morto. O rascunho `examples/dead_code.lp` tem três casos (`python -m liftplan dead-code examples/dead_code.lp`):
+
+```text
+program Draft {
+    const deload : bool = false;
+    exercise Squat { category: "legs" }
+    routine R {
+        week 1 {
+            monday {
+                session "Legs" {
+                    if (fatigue > 10) {          // fatigue only goes up to 10
+                        rest 5 min;
+                    }
+                    if (deload) {
+                        do Squat sets 3 reps 5 load 60 kg;
+                    } else {
+                        do Squat sets 5 reps 5 load 100 kg;
+                    }
+                    repeat 0 times {
+                        do Squat sets 1 reps 10 load 40 kg;
+                    }
+                }
+            }
+        }
+    }
+}
+```
+
+```text
+line 8: warning: the condition is always false, so this if never runs
+line 11: warning: the condition is always false, so only the else part runs
+line 16: warning: this repeat runs 0 times, so its body never runs
+```
+
+Como a análise segue o calendário, também apanha casos que dependem da ordem: um `if (heavy)` na segunda-feira, antes de `heavy` ser alterado pela primeira vez, nunca corre, mesmo que o mesmo teste na sexta-feira já possa correr.
+
+**Evidência.** `tests/test_dead_code.py`: condições impossíveis e constantes, uma condição que depende do atleta (não é aviso), uma condição falsa na primeira volta de um ciclo mas verdadeira na segunda (não é aviso), o caso da segunda-feira acima, `repeat` e `circuit` com 0 voltas, e código morto dentro de código morto (um só aviso).
+
+**Limitações.**
+
+- A análise herda a imprecisão dos intervalos (Secção 6.1). Pode deixar escapar código morto, por exemplo quando a condição depende da relação entre duas variáveis, mas nunca dá um aviso falso: se diz que um ramo nunca corre, é verdade para qualquer execução.
+- Os ciclos com mais de 1000 voltas usam *widening*, o que pode esconder código morto dentro deles.
+- Um aviso diz onde está o problema, mas não o corrige: apagar o ramo ou mudar a condição é uma decisão do treinador.
 
 ---
 
@@ -772,38 +904,54 @@ Como a LiftPlan é estruturada (não há saltos) e todos os ciclos têm contagem
 
 **Propósito.** Um plano de treino é usado no dia a dia, e o sítio natural para o consultar é o calendário do telemóvel. Esta transformação converte um programa LiftPlan num ficheiro **iCalendar** (`.ics`, RFC 5545), o formato que o Google Calendar, o Apple Calendar e o Outlook importam. Cada sessão passa a ser um evento no seu dia, com a ficha de treino na descrição.
 
-**Abordagem** (`liftplan/ical.py`, comando `export`):
+**Abordagem** (`liftplan/calendar_export/ics.py` e `liftplan/calendar_export/training_sheet.py`, comando `export`):
 
-- **Datas.** `--start` indica a semana 1 (se não for segunda-feira, passa para a segunda-feira seguinte). A sessão da semana `w` no dia `d` fica em `início + 7(w − 1) + d` dias. As rotinas sucedem-se: uma rotina começa na segunda-feira a seguir à última semana da anterior. É a ordem do calendário do CFG (`liftplan/calendar.py`).
+- **Datas.** `--start` indica a semana 1 (se não for segunda-feira, passa para a segunda-feira seguinte). A sessão da semana `w` no dia `d` fica em `início + 7(w − 1) + d` dias. As rotinas sucedem-se: uma rotina começa na segunda-feira a seguir à última semana da anterior. É a mesma ordem do calendário que o CFG usa.
 - **Eventos.** Por omissão, de dia inteiro. Com `--time 18:00 --duration 75`, ficam com hora, e as sessões do mesmo dia ficam seguidas. O `UID` de cada evento é estável (programa, rotina, semana, dia, sessão), por isso importar de novo atualiza os eventos em vez de os duplicar.
-- **Ficha de treino.** A descrição escreve cada instrução por palavras e usa os valores da análise de volume (Secção 6.1). Um valor conhecido aparece como número (`BenchPress: 4 x 8 @ 60 kg, RPE 8`). Um valor que muda aparece com o seu intervalo (`BenchPress: 4 x 8 @ bench (60-62.5 kg)`, na semana 2). As condições ficam como instruções para o atleta (`If last_rpe <= 7.0:` / `Otherwise:`). Os ciclos ficam como rondas (`Circuit, 3 rounds:`). Um ramo que nunca corre (condição sempre falsa, `repeat 0 times`) não aparece. O cabeçalho mostra o intervalo de volume da sessão.
+- **Título.** O nome da sessão e a semana (`Legs & Shoulders (week 1)`). O nome da rotina só aparece quando o programa tem várias.
+- **Ficha de treino.** Quem treina não é um computador: quer uma lista de exercícios para seguir, não condições e ciclos para processar. A descrição é escrita como um treinador a escreveria (`liftplan/calendar_export/training_sheet.py`):
+  - **Os números são os de um dia normal**: o atleta sente-se bem (cansaço 5 em 10) e cada série corre como planeado (o RPE pedido, ou 8). O programa é executado com esses valores, reutilizando a análise de volume da Secção 6.1, e cada exercício e descanso é escrito à medida que corre. As variáveis dão lugar aos números que guardam, e os ciclos são escritos série a série, cada uma com o seu peso.
+  - **As decisões do dia ficam como notas** sobre o que fazer de diferente. Só o atleta sabe, no dia, como se sente (`fatigue`) e como correu uma série (`last_rpe`), por isso um `if` sobre esses valores segue o caminho do dia normal, e o outro caminho fica como nota: `If you're feeling tired today (more than 7 out of 10), skip these:`. Uma variável `bool` definida a partir deles (`var tired : bool = fatigue > 7;`) é escrita como essa condição.
+  - **Sem jargão**: o RPE é explicado pelas repetições que ficam por fazer (`leave about 2 reps in the tank`; `the last set felt easy (3 or more reps left)`), e o cansaço como uma nota de 0 a 10.
+  - **Séries iguais seguidas ficam numa linha**: `Calf Raise: 2 × 15 @ 40 kg, 30 s rest between sets`. Um ciclo de uma só série com uma nota lá dentro fica como séries de um exercício, com a nota sobre o que fazer depois de cada série.
+  - Um `if` que vai sempre pelo mesmo lado dá lugar ao ramo que corre; um ramo que nunca corre (e um `repeat 0 times`) não aparece.
+  - Um peso que uma nota anterior pode ter mudado diz isso: `Bench Press: 4 × 8 @ 60 kg (62.5 kg if you went up last time; ...)`, na semana 2. O intervalo vem da análise de volume normal.
+  - No fim vem o volume da sessão num dia normal (`Total volume: 3,782 kg`), ou o total de repetições se a sessão for só de peso corporal.
 
 ```text
-MyGymPlan: Gym, week 1, Friday
-Volume: 7136 kg
-
-Squat: 4 x 8 @ 70 kg, RPE 8
-If last_rpe <= 7.0:
-    squat = squat + 5.0  [75]
-Rest 2 min
-LegPress: 3 x 12 @ 120 kg
+Lat Pulldown: 4 × 10 @ 50 kg
 Rest 90 s
-ShoulderPress: 3 x 10 @ 16 kg
-Circuit, 3 rounds:
-    Crunch: 1 x 20
-    LegRaise: 1 x 12
-    Rest 1 min
+Seated Row: 3 × 10 @ 45 kg
+Rest 90 s
+Bicep Curl: 3 × 12 @ 12 kg
+
+Total volume: 3,782 kg
 ```
 
-*Listagem 8: Descrição do evento "Legs & Shoulders" da semana 1 (`examples/gym_split.lp`).*
+*Listagem 8: Descrição do evento "Back & Biceps" da semana 1 (`examples/gym_split.lp`), uma sessão sem decisões.*
 
-**Evidência de que o significado se mantém.** Além da ficha legível, o calendário guarda o próprio programa em propriedades `X-LIFTPLAN-*`, que o RFC 5545 permite e que as aplicações ignoram: o nome do programa, a data de início, as declarações globais e de exercícios (com a sua posição entre as rotinas) e, em cada evento, a rotina, o nome da sessão e o código da sessão. A função inversa, `from_ics` (comando `from-ics`), reconstrói um programa LiftPlan a partir do calendário. A **semana e o dia de cada sessão vêm da data do evento**, e não de uma cópia, por isso a reconstrução também verifica as datas. Os testes (`tests/test_ical.py`) mostram, para todos os exemplos, com eventos de dia inteiro e com hora:
+```text
+If you're feeling tired today (more than 7 out of 10): use 80 kg as your squat weight instead
+Squat: 3 × 8 @ 100, 102.5 and 105 kg, 2 min rest between sets (leave about 2 reps in the tank)
+   If a set was too hard (you couldn't have done another rep), take 5 kg off your squat weight for the next set instead
+If you're feeling tired today (more than 7 out of 10), skip these:
+   Walking Lunge: 10 reps @ 10 kg
+   Calf Raise: 2 × 15 @ 40 kg, 30 s rest between sets
+   Walking Lunge: 10 reps @ 10 kg
+   Calf Raise: 2 × 15 @ 40 kg, 30 s rest between sets
+
+Total volume: 5,060 kg
+```
+
+*Listagem 9: Descrição do evento "Leg Day" (`examples/leg_day.lp`), com decisões que o atleta toma no dia.*
+
+**Evidência de que o significado se mantém.** Além da ficha legível, o calendário guarda o próprio programa em propriedades `X-LIFTPLAN-*`, que o RFC 5545 permite e que as aplicações ignoram: o nome do programa, a data de início, as declarações globais e de exercícios (com a sua posição entre as rotinas) e, em cada evento, a rotina, o nome da sessão e o código da sessão. A função inversa, `from_ics` (comando `from-ics`), reconstrói um programa LiftPlan a partir do calendário. A **semana e o dia de cada sessão vêm da data do evento**, e não de uma cópia, por isso a reconstrução também verifica as datas. Os testes (`tests/test_calendar_export.py`) mostram, para todos os exemplos, com eventos de dia inteiro e com hora:
 
 1. o programa reconstruído passa na verificação semântica;
 2. tem a mesma árvore sintática que o original, comparada pela ordem de execução: declarações e sessões pela ordem do calendário, com rotina, semana, dia, nome e bloco, e ainda o catálogo de exercícios;
 3. tem os mesmos intervalos de volume por sessão.
 
-A ficha de treino tem testes próprios (o texto exato de uma sessão, ramos mortos omitidos, ciclos como rondas), e o ficheiro é validado contra o formato: linhas com CRLF e no máximo 75 octetos (dobradas sem partir caracteres UTF-8), texto escapado, `UID` únicos e as propriedades obrigatórias em cada evento.
+A ficha de treino tem testes próprios (o texto exato das sessões das Listagens 8 e 9, ramos mortos omitidos, ciclos escritos série a série, séries iguais numa linha e as duas formas de uma escolha entre exercícios), e o ficheiro é validado contra o formato: linhas com CRLF e no máximo 75 octetos (dobradas sem partir caracteres UTF-8), texto escapado, `UID` únicos e as propriedades obrigatórias em cada evento.
 
 **Limitações.**
 
