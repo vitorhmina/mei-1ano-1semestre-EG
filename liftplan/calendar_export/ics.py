@@ -16,6 +16,8 @@ import re
 from collections import namedtuple
 from datetime import datetime, timedelta, timezone
 
+from ..language import ast
+from ..language.checker import elaborate
 from .training_sheet import TrainingSheet, thousands, words
 
 PRODID = "-//LiftPlan//LiftPlan export//EN"
@@ -66,24 +68,16 @@ def first_monday(day):
 
 
 def sessions_in_order(routine):
-    """The sessions of a routine in calendar order: weeks by number, days
-    Monday to Sunday, and the sessions of a day as they're written."""
-    routine_name, *weeks = routine.children
-    for week in sorted(weeks, key=lambda week: int(week.children[0])):
-        week_number, *days = week.children
-        for day in sorted(days, key=lambda day: WEEKDAYS.index(str(day.children[0]))):
-            day_name, *sessions = day.children
-            for session in sessions:
-                session_name, block = session.children
-                yield Session(str(routine_name), int(week_number), str(day_name),
-                              str(session_name).strip('"'), block)
+    """The sessions of a routine in calendar order, as Session tuples."""
+    for week, day, session in ast.sessions_in_order(routine):
+        yield Session(routine.name, week, day, session.name, session.body)
 
 
 def session_dates(program, start):
     """(routine index, Session, date) for every session, in calendar order."""
     monday = first_monday(start)
     result = []
-    routines = [decl for decl in program.children[1:] if decl.data == "routine_decl"]
+    routines = [decl for decl in program.decls if isinstance(decl, ast.Routine)]
     for index, routine in enumerate(routines):
         weeks_used = 0
         for session in sessions_in_order(routine):
@@ -98,9 +92,9 @@ def session_dates(program, start):
 
 # --- export ---
 
-def raw(source, tree):
+def raw(source, node):
     """The exact source of a node, comments and line breaks included."""
-    return source[tree.meta.start_pos:tree.meta.end_pos]
+    return node.pos.text(source)
 
 
 def slug(text):
@@ -111,27 +105,30 @@ def slug(text):
 def describe(lines, session, volume):
     """The event description: the training sheet plus the session's total."""
     text = "\n".join(lines) or "No exercises"
-    if any(session.block.find_data("load")):
+    performs = ast.find_all(session.block, ast.Perform)
+    if any(perform.load is not None for perform in performs):
         text += f"\n\nTotal volume: {thousands(volume, ' kg')}"
-    elif any(session.block.find_data("perform")):
+    elif performs:
         # bodyweight only: each rep counts as 1, so the "volume" is reps
         text += f"\n\nTotal: {thousands(volume, ' reps')}"
     return text
 
 
-def to_ics(source, tree, start, at=None, duration=60, stamp=None):
-    """The program as the text of an .ics file (with CRLF line ends).
+def to_ics(source, program, start, at=None, duration=60, stamp=None):
+    """The program (its checked AST) as the text of an .ics file, with CRLF
+    line ends. The source is kept in the file, so it's needed too.
 
     start     first day of week 1 (moved to the next Monday if needed)
     at        start time of the sessions (a datetime.time), or None for all-day events
     duration  length of a timed session, in minutes
     stamp     the DTSTAMP, a UTC datetime; defaults to now
     """
-    program = str(tree.children[0])
+    program = elaborate(program)
+    name = program.name
     start = first_monday(start)
     stamp = (stamp or datetime.now(timezone.utc)).strftime("%Y%m%dT%H%M%SZ")
 
-    sheet = TrainingSheet(tree)
+    sheet = TrainingSheet(program)
     report = sheet.run()
     # only mention the routine in the title when there's more than one
     several_routines = len({s.routine for s in report.sessions}) > 1
@@ -141,26 +138,26 @@ def to_ics(source, tree, start, at=None, duration=60, stamp=None):
              f"PRODID:{PRODID}",
              "CALSCALE:GREGORIAN",
              "METHOD:PUBLISH",
-             f"X-WR-CALNAME:{escape(words(program))}",
-             f"X-LIFTPLAN-PROGRAM:{escape(program)}",
+             f"X-WR-CALNAME:{escape(words(name))}",
+             f"X-LIFTPLAN-PROGRAM:{escape(name)}",
              f"X-LIFTPLAN-START:{start:%Y%m%d}"]
 
     # Everything that isn't a routine (vars, consts, exercises), with the
     # number of routines that come before it, so from_ics can put it back
     # in the same place.
     routines_so_far = 0
-    for decl in tree.children[1:]:
-        if decl.data == "routine_decl":
+    for decl in program.decls:
+        if isinstance(decl, ast.Routine):
             routines_so_far += 1
         else:
             lines.append(f"X-LIFTPLAN-DECL;AFTER={routines_so_far}:{escape(raw(source, decl))}")
 
     next_free_time = {}         # date -> when the next session that day can start
-    dates = session_dates(tree, start)
+    dates = session_dates(program, start)
     for (index, session, date), result, sheet_lines in zip(dates, report.sessions, sheet.sessions):
         # the same session always gets the same UID, so importing again
         # updates the event instead of adding a copy
-        uid = (f"{slug(program)}-r{index}-{slug(session.routine)}-w{session.week}"
+        uid = (f"{slug(name)}-r{index}-{slug(session.routine)}-w{session.week}"
                f"-{session.day}-{slug(session.name)}@liftplan")
         if several_routines:
             title = f"{session.name} ({session.routine}, week {session.week})"

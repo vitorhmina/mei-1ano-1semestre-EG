@@ -25,7 +25,7 @@ Legenda: ⭐ escolhido (a fazer) · *(opcional)* só se houver tempo
   - [x] Etapa 1: `liftplan/language/ast.py`, `Transformer` e pretty-printer (`format`), com testes de ida e volta
   - [x] Etapa 2: verificação semântica sobre o AST (tipos e declarações)
   - [x] Etapa 3: CFG, fluxo de dados, análises, ficha de treino e editor sobre o AST
-  - [ ] Etapa 4: `.ics`, CLI e API sobre o AST; a árvore do Lark só até ao `to_ast`
+  - [x] Etapa 4: `.ics`, CLI e API sobre o AST; a árvore do Lark só até ao `to_ast`
   - [ ] Etapa 5: secção do relatório com o diagrama da arquitetura
 - [x] Erros de sintaxe legíveis no CLI (ficheiro:linha:coluna + contexto, sem traceback do Lark)
 - [ ] ⭐ Erros semânticos também com coluna

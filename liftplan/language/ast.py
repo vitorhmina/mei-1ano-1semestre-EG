@@ -31,18 +31,27 @@ from .parser import parser
 
 @dataclass(frozen=True)
 class Pos:
-    """Where something is in the file: 1-based, the end just past the last character."""
+    """Where something is in the file: line and column 1-based, the end just
+    past the last character; start and end are offsets in the text, to cut
+    out the exact source (comments included)."""
     line: int
     column: int
     end_line: int
     end_column: int
+    start: int = None
+    end: int = None
 
     @staticmethod
     def of(where):
         """From a Lark token or a node's meta; None if Lark has no position."""
         if isinstance(where, Token) or not getattr(where, "empty", True):
-            return Pos(where.line, where.column, where.end_line, where.end_column)
+            return Pos(where.line, where.column, where.end_line, where.end_column,
+                       where.start_pos, where.end_pos)
         return None
+
+    def text(self, source):
+        """The source this position covers, exactly as written."""
+        return source[self.start:self.end]
 
 
 def _pos():
