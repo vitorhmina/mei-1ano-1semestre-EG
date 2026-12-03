@@ -76,3 +76,12 @@ def test_loops_that_run_zero_times():
 def test_dead_code_inside_dead_code_is_reported_once():
     src = program({"monday": "repeat 0 times {\nif (fatigue > 10) {\nrest 1;\n}\n}"})
     assert dead(src) == ["line 5: warning: this repeat runs 0 times, so its body never runs"]
+
+
+def test_the_dead_code_example():
+    # the same output as in the README (section 6.2)
+    assert dead((EXAMPLES / "dead_code.lp").read_text(encoding="utf-8")) == [
+        "line 8: warning: the condition is always false, so this if never runs",
+        "line 11: warning: the condition is always false, so only the else part runs",
+        "line 16: warning: this repeat runs 0 times, so its body never runs",
+    ]

@@ -848,7 +848,7 @@ Um `if` sempre verdadeiro sem `else` não é código morto: tudo corre, a condi�
 
 **Pressupostos.** Os mesmos da Secção 6.1: `last_rpe` em [1, 10], `fatigue` em [0, 10], e um programa sem erros semânticos.
 
-**Resultados.** Os três exemplos válidos não têm código morto. Neste rascunho há três casos:
+**Resultados.** Os três exemplos válidos não têm código morto. O rascunho `examples/dead_code.lp` tem três casos (`python -m liftplan analyze examples/dead_code.lp`):
 
 ```text
 program Draft {
