@@ -1,26 +1,17 @@
-"""The training sheet: a session written out as plain workout directions,
-the text that goes in each calendar event.
+"""Training sheet: the text of each calendar event.
+
+Whoever reads this is at the gym, not debugging a program, so we want
+something like
 
     Lat Pulldown: 4 × 10 @ 50 kg
     Rest 90 s
     Seated Row: 3 × 10 @ 45 kg
 
-It's for people, not computers, so:
-
-  - The numbers are worked out for an ordinary day: the athlete feels fine
-    (tiredness 5 out of 10) and every set goes as planned (the RPE the plan
-    asks for, or 8). Variables become the numbers they hold and loops are
-    written out set by set.
-  - The decisions that depend on how the athlete feels on the day become
-    short notes about what to do differently: "If you're feeling tired
-    today (more than 7 out of 10), skip these".
-  - Identical sets in a row are written once: "Calf Raise: 2 × 15 @ 40 kg,
-    30 s rest between sets".
-  - RPE is explained as reps left: "leave about 2 reps in the tank".
-
-A weight that an earlier note may have changed (week 2's bench, if week 1
-felt easy) says so: "60 kg (62.5 kg if you went up last time)". For that we
-also run the plain volume analysis, which knows every value it could have.
+and not ifs and loops. The trick is to run the program for an "ordinary
+day" (you feel fine, every set goes as planned), which turns every variable
+into a number and every loop into a list of sets. The few things that
+really depend on how you feel on the day (last_rpe, fatigue) are kept, but
+as short notes: "If you're feeling tired today (...), skip these".
 """
 import math
 import re
@@ -30,13 +21,11 @@ from ..flow_graph.control_flow import source_text
 
 INDENT = "   "
 
-# an ordinary day: how the athlete feels when nothing is said
+# what we assume when nobody tells us how the day went
 ORDINARY_TIREDNESS = 5
 ORDINARY_RPE = 8.0
 
-# 7 >= last_rpe is the same as last_rpe <= 7
 FLIPPED = {"<": ">", "<=": ">=", ">": "<", ">=": "<=", "==": "==", "!=": "!="}
-# not (a > b) is a <= b
 NEGATED = {"<": ">=", "<=": ">", ">": "<=", ">=": "<", "==": "!=", "!=": "=="}
 COMPARE_WORDS = {"<": "below {}", "<=": "{} or less", ">": "above {}", ">=": "{} or more",
                  "==": "exactly {}", "!=": "not {}"}
@@ -44,10 +33,10 @@ OPERATOR_SIGNS = {"+": "+", "-": "−", "*": "×", "/": "÷"}
 BUILTIN_NAMES = {"last_rpe", "fatigue"}
 
 
-# --- formatting numbers and names ---
+# --- small text helpers ---
 
 def num(x):
-    """A number the way a person writes it: 105.0 -> 105, 77.5 -> 77.5."""
+    # 105.0 -> "105", 77.5 -> "77.5"
     if math.isinf(x):
         return "?"
     return f"{round(x, 2):g}"
@@ -60,7 +49,7 @@ def show_range(interval, unit=""):
 
 
 def thousands(interval, unit=""):
-    """Like show_range but with thousands separators: 3,420 kg."""
+    # same as show_range, but 3420 -> "3,420" (used for the totals)
     def one(x):
         if math.isinf(x) or x != round(x):
             return num(x)
@@ -72,7 +61,7 @@ def thousands(interval, unit=""):
 
 
 def words(name):
-    """InclineDumbbellPress -> Incline Dumbbell Press, back_off -> back off."""
+    # InclineDumbbellPress -> "Incline Dumbbell Press", bench_weight -> "bench weight"
     spaced = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", str(name))
     return spaced.replace("_", " ")
 
@@ -90,12 +79,12 @@ def is_one(value):
 
 
 def listing(items):
-    """["100", "102.5", "105"] -> "100, 102.5 and 105"."""
+    # ["100", "102.5", "105"] -> "100, 102.5 and 105"
     return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1]
 
 
 def effort(rpe):
-    """RPE explained as the reps you still have in you: 8 -> about 2 left."""
+    # Most people don't know what RPE 8 means, but "2 reps left" they get.
     left = 10 - rpe
     if left < 0 or left != round(left):
         return f"RPE {num(rpe)}"
@@ -108,7 +97,7 @@ def effort(rpe):
 
 
 def how_the_set_felt(op, rpe):
-    """`last_rpe op rpe` in words, e.g. <= 7 -> the last set felt easy (3 or more reps left)."""
+    # last_rpe <= 7 -> "the last set felt easy (3 or more reps left)"
     left = 10 - rpe
     if left < 0 or left != round(left):
         return f"the last set was {COMPARE_WORDS[op].format('RPE ' + num(rpe))}"
@@ -127,7 +116,7 @@ def how_the_set_felt(op, rpe):
 
 
 def how_you_feel(op, level):
-    """`fatigue op level` in words."""
+    # fatigue > 7 -> "you're feeling tired today (more than 7 out of 10)"
     if op in (">", ">="):
         than = "more than" if op == ">" else "or more"
         amount = f"{than} {level}" if op == ">" else f"{level} {than}"
@@ -139,11 +128,11 @@ def how_you_feel(op, level):
 
 
 class _LoadRanges(VolumeAnalysis):
-    """The plain volume analysis, writing down every load an exercise could
-    have and how many times it runs."""
+    """Normal volume analysis that also remembers every load each exercise
+    could get. Used for "60 kg (62.5 kg if you went up last time)"."""
 
     def __init__(self):
-        self.loads = {}         # id(perform) -> (load interval, times it ran)
+        self.loads = {}         # id(perform) -> (possible loads, how many times it ran)
 
     def perform(self, tree, env):
         for option in tree.children[3:]:
@@ -158,9 +147,9 @@ class _LoadRanges(VolumeAnalysis):
 
 
 class TrainingSheet(VolumeAnalysis):
-    """Runs the program on an ordinary day, writing the directions of each
-    session as it goes. After run(), `sessions` has the lines of every
-    session, in calendar order."""
+    """Runs the program for an ordinary day and writes down each exercise
+    and rest as it happens. After run(), self.sessions has the lines of
+    every session, in calendar order."""
 
     def __init__(self, source, program):
         self.source = source
@@ -168,15 +157,15 @@ class TrainingSheet(VolumeAnalysis):
         ranges.run(program)
         self.load_ranges = ranges.loads
         self.sessions = []
-        self.out = []               # the lines being written
-        self.block_depth = 0        # 0 = the next block is a whole session
-        self.in_note = 0            # > 0 while writing what to do differently
+        self.out = []               # lines of the session we're writing
+        self.block_depth = 0        # 0 means the next block is a whole session
+        self.in_note = 0            # > 0 while writing a note ("If ...: do this")
         self.last_rpe = ORDINARY_RPE
         self.last_perform = None
-        # a bool variable set from how the athlete feels (var tired : bool =
-        # fatigue > 7) is written as that condition
+        # `var tired : bool = fatigue > 7;` -> we write "you're feeling tired"
+        # instead of "tired", so we keep what each such variable means
         self.meanings = {}
-        # variables used as a load are the athlete's "weights"
+        # any variable used as a load is one of the athlete's weights
         self.weights = set()
         for load in program.find_data("load"):
             for var in load.find_data("var"):
@@ -186,8 +175,8 @@ class TrainingSheet(VolumeAnalysis):
         self.out.append(line)
 
     def capture(self, run):
-        """Run something and return (the lines it wrote, its result),
-        without adding those lines to the sheet."""
+        # Runs something but keeps its lines aside, so we can decide later
+        # where (and if) they go.
         saved = self.out
         self.out = []
         try:
@@ -196,9 +185,10 @@ class TrainingSheet(VolumeAnalysis):
         finally:
             self.out = saved
 
-    # --- an ordinary day ---
+    # --- the ordinary day ---
 
     def e_var(self, tree, env):
+        # last_rpe and fatigue get the ordinary day's values instead of 1–10 / 0–10
         name = str(tree.children[0])
         if name in BUILTIN_NAMES and env.lookup(name) is env.scopes[0].get(name):
             if name == "last_rpe":
@@ -207,17 +197,17 @@ class TrainingSheet(VolumeAnalysis):
         return super().e_var(tree, env)
 
     def about_the_athlete(self, expr):
-        """Does the expression depend on how the athlete feels?"""
+        # only these conditions become notes; the rest we can just work out
         for var in expr.find_data("var"):
             name = str(var.children[0])
             if name in BUILTIN_NAMES or name in self.meanings:
                 return True
         return False
 
-    # --- the athlete's words for values and conditions ---
+    # --- putting conditions into words ---
 
     def label(self, name):
-        """What the athlete calls a variable: bench -> "bench weight"."""
+        # bench -> "bench weight", so "add 2.5 kg to your bench weight" makes sense
         text = words(name).lower()
         if str(name) in self.weights and not re.search(r"weight|load", text):
             text += " weight"
@@ -258,7 +248,8 @@ class TrainingSheet(VolumeAnalysis):
         return source_text(self.source, expr)
 
     def say_not(self, expr):
-        """The opposite of a condition, in words: not (a > 7) -> a is 7 or less."""
+        # "not tired" reads badly, so we turn the comparison around instead:
+        # not (fatigue > 7) -> "you're not feeling tired today (7 or less out of 10)"
         kind = expr.data
         if kind == "rel":
             left, op, right = expr.children
@@ -275,6 +266,7 @@ class TrainingSheet(VolumeAnalysis):
 
     def comparison(self, left, op, right):
         op = str(op)
+        # 7 < fatigue is the same as fatigue > 7, and the second one is easier to word
         if left.data in ("int_lit", "float_lit") and right.data == "var":
             left, right, op = right, left, FLIPPED[op]
         name = str(left.children[0]) if left.data == "var" else None
@@ -292,6 +284,8 @@ class TrainingSheet(VolumeAnalysis):
     # --- sessions ---
 
     def block(self, tree, env):
+        # the analysis calls block() once per session, and again for every
+        # if/loop body inside it; only the outermost one starts a new sheet
         whole_session = self.block_depth == 0
         if whole_session:
             self.out = []
@@ -312,7 +306,7 @@ class TrainingSheet(VolumeAnalysis):
         sets = self.value(sets_expr, env)
         reps = self.value(reps_expr, env)
         load = None
-        notes = []              # what goes in brackets after the line
+        notes = []              # the bits in brackets at the end of the line
         for option in options:
             value = self.value(option.children[0], env)
             if option.data == "load":
@@ -323,7 +317,7 @@ class TrainingSheet(VolumeAnalysis):
                     notes.append(note)
             elif known(value) and value.lo == value.hi:
                 notes.append(effort(value.lo))
-                self.last_rpe = value.lo            # the set goes as planned
+                self.last_rpe = value.lo            # on an ordinary day the set feels as planned
         self.last_perform = (words(name), sets, reps, load, notes)
         self.emit(self.perform_line(words(name), sets, reps, load, notes))
         return super().perform(tree, env)
@@ -344,7 +338,9 @@ class TrainingSheet(VolumeAnalysis):
         return line
 
     def other_weights(self, tree, planned, unit):
-        """If an earlier note may have changed this weight, what it could be."""
+        # Week 2's bench is 60 kg on an ordinary day, but if week 1 felt easy
+        # you went up to 62.5. Only for exercises that run once, otherwise the
+        # range mixes up different sets.
         possible, times = self.load_ranges.get(id(tree), (None, 0))
         if times != 1 or not known(possible) or possible.lo == possible.hi or not known(planned):
             return None
@@ -359,6 +355,10 @@ class TrainingSheet(VolumeAnalysis):
         unit = str(unit[0]) if unit else "s"
         self.emit(f"Rest {self.show(self.value(expr, env), ' ' + unit)}")
         return super().rest(tree, env)
+
+    # Declarations and assignments are bookkeeping, nobody needs to read
+    # "squat weight = 100". They only show up inside a note, where they're
+    # the thing to do ("use 80 kg as your squat weight instead").
 
     def var_decl(self, tree, env):
         name, typ, expr = tree.children
@@ -379,10 +379,9 @@ class TrainingSheet(VolumeAnalysis):
         return super().assign(tree, env)
 
     def setting(self, name, expr, value):
-        """A variable changed in a note, e.g. "add 2.5 kg to your bench weight"."""
         label = self.label(name)
         if str(name) in self.weights:
-            # x = x + 2.5 and x = x - 5 read better as "add" / "take off"
+            # w = w + 2.5 -> "add 2.5 kg", w = w - 5 -> "take 5 kg off"
             is_step = (expr.data in ("plus", "minus")
                        and expr.children[0].data == "var"
                        and str(expr.children[0].children[0]) == str(name)
@@ -400,11 +399,12 @@ class TrainingSheet(VolumeAnalysis):
     def if_stmt(self, tree, env):
         cond, then_block, *else_block = tree.children
         if not self.about_the_athlete(cond):
-            # we know which way it goes: only the branch that runs is written
+            # nothing to decide on the day, just write the branch that runs
             return super().if_stmt(tree, env)
 
-        # On an ordinary day it goes one way. That way is written as usual,
-        # and the other way becomes a note: "If you're feeling tired today: ..."
+        # The ordinary day takes one branch and that's what we write normally.
+        # The other branch is what you'd do on a different day, so it becomes
+        # a note. We run it on a copy of the state so it doesn't change anything.
         truth = self.value(cond, env)
         goes_then = truth == {True}
         taken = then_block if goes_then else (else_block[0] if else_block else None)
@@ -427,7 +427,7 @@ class TrainingSheet(VolumeAnalysis):
         other_has_exercises = other is not None and (any(other.find_data("perform"))
                                                      or any(other.find_data("rest")))
         if other_has_exercises and has_exercises:
-            # two different workouts: the usual one first, then the other
+            # two different workouts, so a note isn't enough: write both
             when_taken = self.say(cond) if goes_then else self.say_not(cond)
             self.emit(f"If {when_taken}:")
             for line in taken_lines:
@@ -438,7 +438,7 @@ class TrainingSheet(VolumeAnalysis):
             return volume
         if other_lines:
             if len(other_lines) == 1 and not any(other.find_data("perform")):
-                # a change of weight or an extra rest fits on one line
+                # short enough for one line, e.g. "If ...: add 2.5 kg to your bench weight"
                 instead = " instead" if changes_weights else ""
                 self.emit(f"If {when_other}: {lower_first(other_lines[0])}{instead}")
             else:
@@ -446,6 +446,7 @@ class TrainingSheet(VolumeAnalysis):
                 for line in other_lines:
                     self.emit(INDENT + line)
         if has_exercises and not other_lines:
+            # the other day does nothing here, i.e. you skip these exercises
             self.emit(f"If {when_other}, skip these:")
             for line in taken_lines:
                 self.emit(INDENT + line)
@@ -462,7 +463,8 @@ class TrainingSheet(VolumeAnalysis):
         if rounds is None or rounds <= 0:
             return super().repeat(tree, env)
 
-        # write it out round by round, keeping each round's lines and sets
+        # Run every round, but keep the lines aside: if all the rounds are the
+        # same single set we'd rather write one "2 × 15" line than repeat it.
         round_lines = []
         round_sets = []
         volume = Interval.point(0)
@@ -489,7 +491,7 @@ class TrainingSheet(VolumeAnalysis):
     circuit = repeat
 
     def one_round(self, body, env, sets):
-        """Run the body once, collecting the sets it does."""
+        # like block(), but we also want to know which sets were done
         env.scopes.append({})
         volume = Interval.point(0)
         for stmt in body.children:
@@ -501,8 +503,7 @@ class TrainingSheet(VolumeAnalysis):
         return volume
 
     def as_sets(self, rounds, round_lines, round_sets, rests):
-        """Rounds of one set each, written as sets of one exercise:
-        "Squat: 3 sets of 8 reps @ 100, 102.5 and 105 kg"."""
+        # "Squat: 3 × 8 @ 100, 102.5 and 105 kg, 2 min rest between sets"
         name, _, reps, load, notes = round_sets[0][0]
         loads = [one[0][3] for one in round_sets]
         if load and len(set(loads)) > 1:
@@ -511,11 +512,10 @@ class TrainingSheet(VolumeAnalysis):
         rest_lines = [l for l in round_lines[0] if l.startswith("Rest ")]
         rest = rest_lines[0][5:] if len(rests) == 1 and len(rest_lines) == 1 else None
         self.emit(self.perform_line(name, None, reps, load, notes, rounds=rounds, rest=rest))
-        # the notes (from the first round) are about what to do after a set
+        # The notes are the same every round, so we take them from the first
+        # one and reword them to talk about "a set" instead of "the last set".
         for l in round_lines[0]:
             if l.startswith("If the last set"):
-                # "If the last set was too hard (...): take 5 kg off ... instead"
-                # -> "If a set was too hard (...), take 5 kg off ... for the next set instead"
                 l = re.sub(r"^If the last set(.*?\)): ", r"If a set\1, ", l)
                 if l.endswith(" instead"):
                     l = l[:-len(" instead")] + " for the next set instead"
