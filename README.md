@@ -21,7 +21,7 @@ Universidade do Minho, Escola de Engenharia
 Requer Python 3.8+.
 
 ```bash
-pip install -r requirements.txt
+pip install lark pytest
 python -m liftplan check examples/gym_split.lp
 ```
 
@@ -51,7 +51,7 @@ line 8: rpe 15 out of range [1, 10]
 Grafo de fluxo de controlo (CFG) em DOT, com as métricas de cada sessão:
 
 ```bash
-python -m liftplan cfg examples/leg_day.lp -o out/leg_day.dot
+python -m liftplan graph examples/leg_day.lp -o out/leg_day.dot
 ```
 
 ```text
@@ -101,20 +101,25 @@ Testes: `python -m pytest`
 ### Estrutura do repositório
 
 ```text
-liftplan/                 pacote Python
-  grammar.lark            gramática (Lark, LALR)
-  checker.py              análise semântica (gramática de atributos) e volume
-  calendar.py             ordem de execução: declarações globais e sessões pelo calendário
-  cfg.py                  grafo de fluxo de controlo (CFG), métricas e DOT
-  volume.py               análise estática: intervalo de volume (interpretação abstrata)
-  ical.py                 transformação: exportação para iCalendar (.ics) e reconstrução
-  __main__.py             interface de linha de comandos
-examples/                 programas LiftPlan (.lp) válidos e inválidos
-tests/                    testes (pytest)
+liftplan/                   pacote Python
+  cli.py                    linha de comandos (`python -m liftplan`)
+  language/                 a linguagem (Parte I)
+    grammar.lark            gramática (Lark, LALR)
+    parser.py               analisador sintático gerado pelo Lark a partir da gramática
+    checker.py              análise semântica (gramática de atributos) e volume garantido
+  flow_graph/               grafos do programa (representação intermédia)
+    control_flow.py         grafo de fluxo de controlo (CFG): ordem de execução, métricas e DOT
+  analysis/                 análises estáticas
+    volume_range.py         intervalo de volume (interpretação abstrata)
+  calendar_export/          transformação: exportação para calendário
+    ics.py                  ficheiro iCalendar (.ics) e reconstrução do programa
+    training_sheet.py       ficha de treino: o texto de cada sessão, escrito como indicações
+examples/                   programas LiftPlan (.lp) de exemplo, válidos e com erros
+tests/                      testes (pytest)
 docs/
-  attribute_grammar.lark  especificação completa da gramática de atributos
-  fase1/                  entrega da Fase 1 (relatório em PDF e apresentação)
-TODO.md                   o que falta fazer na Parte II
+  attribute_grammar.lark    especificação completa da gramática de atributos
+  fase1/                    entrega da Fase 1 (relatório em PDF e apresentação)
+TODO.md                     o que falta fazer na Parte II
 ```
 
 ---
@@ -628,7 +633,7 @@ Exemplo, com `const a : int = 2; var b : float = a * 1.5;` num bloco:
 
 ## 3.4 Volume garantido
 
-O `vol` calcula o volume de treino. O volume de um `do` é `sets * reps * load`, com a carga em kg (`lb` é convertido, 1 lb = 0.45359237 kg; sem `load`, usa-se 1). Conta só o que se sabe antes de executar, por isso é um **mínimo garantido**: valores que dependem de variáveis ou de `last_rpe` não entram. As suas equações estão aqui e em `liftplan/checker.py`, mas não em `docs/attribute_grammar.lark`.
+O `vol` calcula o volume de treino. O volume de um `do` é `sets * reps * load`, com a carga em kg (`lb` é convertido, 1 lb = 0.45359237 kg; sem `load`, usa-se 1). Conta só o que se sabe antes de executar, por isso é um **mínimo garantido**: valores que dependem de variáveis ou de `last_rpe` não entram. As suas equações estão aqui e em `liftplan/language/checker.py`, mas não em `docs/attribute_grammar.lark`.
 
 ```text
 perform.vol  = expr[1].cv * expr[2].cv * loadopt.cv
@@ -646,7 +651,7 @@ Sessões, dias, semanas e o programa somam os volumes das suas partes.
 
 ## 3.5 Implementação
 
-A gramática de atributos foi implementada em Python, com a biblioteca Lark (`liftplan/checker.py`). O programa percorre a árvore uma vez, com uma função por regra:
+A gramática de atributos foi implementada em Python, com a biblioteca Lark (`liftplan/language/checker.py`). O programa percorre a árvore uma vez, com uma função por regra:
 
 - O ambiente é uma pilha: `push` ao entrar num bloco, `pop` ao sair.
 - `type` e `cv` são o resultado da função de cada expressão, e `vol` o das instruções.
@@ -733,7 +738,7 @@ Testes: `tests/test_units.py`.
 
 **Propósito.** O volume garantido da Parte I (Secção 3.4) é só um mínimo e é pessimista: uma carga que depende de uma variável conta como 0, e um `if` sem `else` também. Esta análise calcula, para cada sessão, semana e para o programa, um intervalo **[mín, máx]** que contém o volume de *qualquer* execução. Com ele, um treinador sabe quanto trabalho o plano pode pedir no melhor e no pior caso, consoante o `last_rpe` e a `fatigue` do atleta.
 
-**Abordagem.** Interpretação abstrata sobre a árvore, com o domínio dos intervalos (`liftplan/volume.py`). O programa é executado uma vez, pela ordem do calendário (a mesma do CFG, em `liftplan/calendar.py`), mas com valores abstratos:
+**Abordagem.** Interpretação abstrata sobre a árvore, com o domínio dos intervalos (`liftplan/analysis/volume_range.py`). O programa é executado uma vez, pela ordem do calendário (a mesma do CFG: declarações globais, depois as sessões semana a semana, de segunda a domingo), mas com valores abstratos:
 
 | Valor | Abstração |
 |---|---|
@@ -755,7 +760,7 @@ Como a LiftPlan é estruturada (não há saltos) e todos os ciclos têm contagem
 
 **Resultados.** No programa `MyGymPlan` (`examples/gym_split.lp`), o volume garantido não contava as séries de supino e de agachamento, porque as cargas são variáveis. A análise sabe que na semana 1 `bench` vale 60.0 e `squat` 70.0, por isso essas sessões ficam com um valor exato ("Chest & Triceps": `1500 + 4*8*60.0` = **3420.0**). Depois do `if`, cada carga pode ter subido ou não, e na semana 2 a série vale `4*8*[60.0, 62.5]`: a sessão fica em **[3480.0, 3560.0]**, e a de pernas em `5256 + 4*8*[70.0, 75.0]` = **[7496.0, 7656.0]**. No exemplo `leg_day.lp`, a carga do agachamento muda dentro de um `repeat` consoante o `last_rpe`, e há um `circuit` dentro de um `if` sem `else` (só se faz quando não se está cansado). O resultado, **[1800.0, 5060.0]**, é exato: o mínimo é o caminho cansado, com a carga a descer (`8 * (80 + 75 + 70)`), e o máximo o caminho normal, com a carga a subir e o circuito (`8 * (100 + 102.5 + 105) + 2600`).
 
-**Evidência.** Além de testes com valores calculados à mão, `tests/test_volume.py` corre o mesmo interpretador com valores concretos aleatórios de `last_rpe` e `fatigue` (300 execuções por exemplo, cada uma um só caminho) e verifica que o volume de cada execução fica sempre dentro do intervalo calculado.
+**Evidência.** Além de testes com valores calculados à mão, `tests/test_volume_range.py` corre o mesmo interpretador com valores concretos aleatórios de `last_rpe` e `fatigue` (300 execuções por exemplo, cada uma um só caminho) e verifica que o volume de cada execução fica sempre dentro do intervalo calculado.
 
 **Limitações.**
 
@@ -772,9 +777,9 @@ Como a LiftPlan é estruturada (não há saltos) e todos os ciclos têm contagem
 
 **Propósito.** Um plano de treino é usado no dia a dia, e o sítio natural para o consultar é o calendário do telemóvel. Esta transformação converte um programa LiftPlan num ficheiro **iCalendar** (`.ics`, RFC 5545), o formato que o Google Calendar, o Apple Calendar e o Outlook importam. Cada sessão passa a ser um evento no seu dia, com a ficha de treino na descrição.
 
-**Abordagem** (`liftplan/ical.py`, comando `export`):
+**Abordagem** (`liftplan/calendar_export/ics.py` e `liftplan/calendar_export/training_sheet.py`, comando `export`):
 
-- **Datas.** `--start` indica a semana 1 (se não for segunda-feira, passa para a segunda-feira seguinte). A sessão da semana `w` no dia `d` fica em `início + 7(w − 1) + d` dias. As rotinas sucedem-se: uma rotina começa na segunda-feira a seguir à última semana da anterior. É a ordem do calendário do CFG (`liftplan/calendar.py`).
+- **Datas.** `--start` indica a semana 1 (se não for segunda-feira, passa para a segunda-feira seguinte). A sessão da semana `w` no dia `d` fica em `início + 7(w − 1) + d` dias. As rotinas sucedem-se: uma rotina começa na segunda-feira a seguir à última semana da anterior. É a mesma ordem do calendário que o CFG usa.
 - **Eventos.** Por omissão, de dia inteiro. Com `--time 18:00 --duration 75`, ficam com hora, e as sessões do mesmo dia ficam seguidas. O `UID` de cada evento é estável (programa, rotina, semana, dia, sessão), por isso importar de novo atualiza os eventos em vez de os duplicar.
 - **Título.** O nome da sessão e a semana (`Legs & Shoulders (week 1)`). O nome da rotina só aparece quando o programa tem várias.
 - **Ficha de treino.** A descrição é escrita como indicações para quem treina, e não como código. Usa os valores da análise de volume (Secção 6.1):
@@ -801,7 +806,7 @@ Total volume: 7,136 kg
 
 *Listagem 8: Descrição do evento "Legs & Shoulders" da semana 1 (`examples/gym_split.lp`).*
 
-**Evidência de que o significado se mantém.** Além da ficha legível, o calendário guarda o próprio programa em propriedades `X-LIFTPLAN-*`, que o RFC 5545 permite e que as aplicações ignoram: o nome do programa, a data de início, as declarações globais e de exercícios (com a sua posição entre as rotinas) e, em cada evento, a rotina, o nome da sessão e o código da sessão. A função inversa, `from_ics` (comando `from-ics`), reconstrói um programa LiftPlan a partir do calendário. A **semana e o dia de cada sessão vêm da data do evento**, e não de uma cópia, por isso a reconstrução também verifica as datas. Os testes (`tests/test_ical.py`) mostram, para todos os exemplos, com eventos de dia inteiro e com hora:
+**Evidência de que o significado se mantém.** Além da ficha legível, o calendário guarda o próprio programa em propriedades `X-LIFTPLAN-*`, que o RFC 5545 permite e que as aplicações ignoram: o nome do programa, a data de início, as declarações globais e de exercícios (com a sua posição entre as rotinas) e, em cada evento, a rotina, o nome da sessão e o código da sessão. A função inversa, `from_ics` (comando `from-ics`), reconstrói um programa LiftPlan a partir do calendário. A **semana e o dia de cada sessão vêm da data do evento**, e não de uma cópia, por isso a reconstrução também verifica as datas. Os testes (`tests/test_calendar_export.py`) mostram, para todos os exemplos, com eventos de dia inteiro e com hora:
 
 1. o programa reconstruído passa na verificação semântica;
 2. tem a mesma árvore sintática que o original, comparada pela ordem de execução: declarações e sessões pela ordem do calendário, com rotina, semana, dia, nome e bloco, e ainda o catálogo de exercícios;

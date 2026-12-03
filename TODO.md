@@ -20,7 +20,7 @@ Legenda: ⭐ escolhido (a fazer) · *(opcional)* só se houver tempo
 - [ ] *(opcional)* Progressão entre semanas: `week 1..4 { ... }` + variável `week`
 
 **Implementação**
-- [x] Organizar em pacote `liftplan/`, `requirements.txt`, `.gitignore`, `pytest.ini`
+- [x] Organizar em pacote `liftplan/` (subpacotes `language`, `ir`, `analysis`, `transform`), `.gitignore`
 - [ ] ⭐ AST próprio (dataclasses criadas por um `Transformer` do Lark) usado por todas as ferramentas, com tipos e símbolos resolvidos
 - [x] Erros de sintaxe legíveis no CLI (ficheiro:linha:coluna + contexto, sem traceback do Lark)
 - [ ] ⭐ Erros semânticos também com coluna
@@ -74,7 +74,7 @@ Legenda: ⭐ escolhido (a fazer) · *(opcional)* só se houver tempo
 ## 4. Front-end e integração
 
 - [x] CLI base: `python -m liftplan check ficheiro.lp`
-- [x] Comando `cfg`: `python -m liftplan cfg ficheiro.lp -o out/x.dot`
+- [x] Comando `graph` (ou `cfg`): `python -m liftplan graph ficheiro.lp -o out/x.dot`
 - [x] Comando `analyze` (intervalo de volume)
 - [x] Comandos `export` e `from-ics` (calendário)
 - [ ] *(opcional)* Comando `transform` se houver outra transformação
