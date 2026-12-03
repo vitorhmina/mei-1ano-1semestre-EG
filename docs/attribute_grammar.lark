@@ -23,13 +23,15 @@ ag_grammar = r"""
 //      are unique within a day
 //   6. a load takes a mass unit (kg, lb) and a rest a time unit (s, min);
 //      with no unit we assume kg and s
+//   7. an exercise only has the keys category, muscle and equipment, each
+//      at most once; category and muscle take a value from a fixed list
 //
 // What it doesn't check, on purpose
 //   - anything that depends on a variable or on last_rpe / fatigue: only
 //     constants have a known value, so `rpe x` or `/ x` can't be checked
 //   - whether sets, reps, load and rest are positive
 //   - duplicate routine names (routines don't go into the environment)
-//   - the keys of exercise attributes (any name is accepted)
+//   - the value of equipment (any text: there are too many kinds to list)
 //   - whether the days of a week are written in order
 //
 // The grammar is L-attributed: inherited attributes only depend on the
@@ -51,9 +53,9 @@ SA(var_decl, const_decl, exercise_decl) { env_out : list, valid : bool }
 SA(type)   { t : str }
 
 IA(attrs)  { env_in : list }
-SA(attrs)  { valid : bool }
+SA(attrs)  { keys : set, valid : bool }
 IA(attr)   { env_in : list }
-SA(attr)   { valid : bool }
+SA(attr)   { key : str, valid : bool }
 
 IA(routine_decl) { env_in : list }
 SA(routine_decl) { valid : bool }
@@ -180,24 +182,42 @@ ER {
     exercise_decl.env_out = insert(exercise_decl.env_in, str(ID), (None, "exercise", None));
 }
 
+// keys collects the keys seen so far, so the same key can't be given twice.
 attrs : attrs "," attr
 ER {
     attrs[2].env_in = attrs[1].env_in;
     attr.env_in     = attrs[1].env_in;
-    attrs[1].valid  = attrs[2].valid and attr.valid;
+    attrs[1].keys   = attrs[2].keys | {attr.key};
+    attrs[1].valid  = attrs[2].valid and attr.valid
+                      and attr.key not in attrs[2].keys;
 }
 | attr
 ER {
     attr.env_in = attrs.env_in;
+    attrs.keys  = {attr.key};
     attrs.valid = attr.valid;
 }
 
-// The value must be a string. The key isn't checked, so a typo like
-// `catgory` gets through.
+// The key must be one we know and the value a string. For category and
+// muscle the value must also be in the key's list, but only when it's known
+// (a literal or a constant); equipment (None in the table) takes any text.
+//
+//   ATTRS = { "category":  ["chest", "back", "shoulders", "arms", "legs",
+//                           "core", "full body"],
+//             "muscle":    ["chest", "lats", "upper back", "lower back",
+//                           "traps", "shoulders", "biceps", "triceps",
+//                           "forearms", "abs", "obliques", "quads",
+//                           "hamstrings", "glutes", "calves"],
+//             "equipment": None }
 attr : ID ":" expr
 ER {
     expr.env_in = attr.env_in;
-    attr.valid  = expr.valid and (expr.type == "string" or expr.type == "error");
+    attr.key    = str(ID);
+    attr.valid  = expr.valid
+                  and attr.key in ATTRS
+                  and (expr.type == "string" or expr.type == "error")
+                  and (ATTRS[attr.key] is None or expr.cv is None
+                       or expr.cv in ATTRS[attr.key]);
 }
 
 // ---------- routine / week / day / session ----------
@@ -588,7 +608,7 @@ ER { atom.type = "int";    atom.cv = int(INT);     atom.valid = True; }
 | FLOAT
 ER { atom.type = "float";  atom.cv = float(FLOAT); atom.valid = True; }
 | STRING
-ER { atom.type = "string"; atom.cv = None;         atom.valid = True; }
+ER { atom.type = "string"; atom.cv = str(STRING)[1:-1]; atom.valid = True; }
 | "true"
 ER { atom.type = "bool";   atom.cv = None;         atom.valid = True; }
 | "false"

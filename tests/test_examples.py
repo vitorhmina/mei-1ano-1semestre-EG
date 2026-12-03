@@ -22,6 +22,7 @@ def test_valid_volume():
 def test_invalid_example_reports_every_error():
     errors, _, _ = check((EXAMPLES / "first_draft.lp").read_text(encoding="utf-8"))
     assert errors == [
+        "line 2: unknown attribute 'equpment' (did you mean 'equipment'?)",
         "line 7: 'Deadlift' is not a declared exercise",
         "line 8: rpe 15 out of range [1, 10]",
         "line 9: cannot initialise int 'goal' with string",

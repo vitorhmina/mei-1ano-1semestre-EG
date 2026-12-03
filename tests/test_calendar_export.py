@@ -28,7 +28,7 @@ def events(ics):
 
 
 def one_session(body, decls=""):
-    return (f'program P {{ exercise Squat {{ category: "lower" }} {decls} '
+    return (f'program P {{ exercise Squat {{ category: "legs" }} {decls} '
             f'routine R {{ week 1 {{ monday {{ session "S" {{ {body} }} }} }} }} }}')
 
 
@@ -78,7 +78,7 @@ def test_round_trip_gives_the_same_program(name, at):
 
 
 def test_round_trip_keeps_several_routines_and_declarations_in_place():
-    src = ('program P { exercise Squat { category: "lower" } var heavy : bool = false; '
+    src = ('program P { exercise Squat { category: "legs" } var heavy : bool = false; '
            'routine A { week 1 { friday { session "a" { heavy = true; } } } '
            '            week 2 { monday { session "b" { rest 1; } } } } '
            'const k : int = 3; '
@@ -99,7 +99,7 @@ def test_sessions_land_on_their_week_and_weekday():
 
 
 def test_the_routine_is_named_only_when_there_are_several():
-    src = ('program P { exercise Squat { category: "lower" } '
+    src = ('program P { exercise Squat { category: "legs" } '
            'routine Base { week 1 { monday { session "Legs" { } } } } '
            'routine Peak { week 1 { monday { session "Legs" { } } } } }')
     assert [e["SUMMARY"] for e in events(export(src))] == [
@@ -123,7 +123,7 @@ def test_timed_sessions_on_the_same_day_follow_each_other():
 
 
 def test_a_routine_starts_after_the_previous_one():
-    src = ('program P { exercise Squat { category: "lower" } '
+    src = ('program P { exercise Squat { category: "legs" } '
            'routine A { week 1 { monday { session "a" { } } } week 2 { monday { session "b" { } } } } '
            'routine B { week 1 { wednesday { session "c" { } } } } }')
     assert [e["DTSTART"] for e in events(export(src))] == ["20261207", "20261214", "20261223"]

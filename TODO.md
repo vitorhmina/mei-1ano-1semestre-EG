@@ -12,7 +12,7 @@ Legenda: ⭐ escolhido (a fazer) · *(opcional)* só se houver tempo
 
 **Linguagem**
 - [x] ⭐ Unidades nas cargas e descansos (`load 100 kg`, `rest 90 s`, `rest 2 min`) e verificação de unidades erradas (limitação 4.3)
-- [ ] ⭐ Validar as chaves dos atributos de `exercise` (`category`, `equipment`, `muscle`) e os valores permitidos (limitação 4.3)
+- [x] ⭐ Validar as chaves dos atributos de `exercise` (`category`, `equipment`, `muscle`) e os valores permitidos (limitação 4.3; `equipment` fica texto livre)
 - [x] ⭐ Volume como intervalo [mín, máx] em vez de só mínimo (limitação 4.3, feito no ponto 2)
 - [ ] *(opcional)* Sessões reutilizáveis: `template Push(load: float) { ... }` + `use Push(80.0);` (limitação 4.3; mexe em âmbitos e na gramática de atributos)
 - [ ] *(opcional)* Intervalos de repetições `reps 8..12`
@@ -20,7 +20,7 @@ Legenda: ⭐ escolhido (a fazer) · *(opcional)* só se houver tempo
 - [ ] *(opcional)* Progressão entre semanas: `week 1..4 { ... }` + variável `week`
 
 **Implementação**
-- [x] Organizar em pacote `liftplan/` (subpacotes `language`, `ir`, `analysis`, `transform`), `.gitignore`
+- [x] Organizar em pacote `liftplan/` (subpacotes `language`, `flow_graph`, `analysis`, `calendar_export`), `.gitignore`
 - [ ] ⭐ AST próprio (dataclasses criadas por um `Transformer` do Lark) usado por todas as ferramentas, com tipos e símbolos resolvidos
 - [x] Erros de sintaxe legíveis no CLI (ficheiro:linha:coluna + contexto, sem traceback do Lark)
 - [ ] ⭐ Erros semânticos também com coluna

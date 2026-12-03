@@ -8,6 +8,7 @@ It also adds up the "guaranteed volume" of each session (sets * reps * load),
 counting only what is already known before the workout starts.
 """
 from collections import namedtuple
+from difflib import get_close_matches
 
 from lark import Token
 from lark.visitors import Interpreter
@@ -25,6 +26,22 @@ Entry = namedtuple("Entry", "type kind cv")
 # A value written without a unit is already in the base unit.
 MASS_UNITS = {"kg": 1, "lb": 0.45359237}
 TIME_UNITS = {"s": 1, "min": 60}
+
+# The keys an exercise can have, and the values each one allows.
+# None means any text: there are too many kinds of equipment to list.
+EXERCISE_ATTRIBUTES = {
+    "category": ["chest", "back", "shoulders", "arms", "legs", "core", "full body"],
+    "muscle": ["chest", "lats", "upper back", "lower back", "traps", "shoulders",
+               "biceps", "triceps", "forearms", "abs", "obliques",
+               "quads", "hamstrings", "glutes", "calves"],
+    "equipment": None,
+}
+
+
+def did_you_mean(word, options):
+    """" (did you mean 'x'?)" when one of the options is close, otherwise ""."""
+    close = get_close_matches(word, options, n=1)
+    return f" (did you mean '{close[0]}'?)" if close else ""
 
 
 class Env:
@@ -161,7 +178,12 @@ class Checker(Interpreter):
 
     def exercise_decl(self, tree):
         name, *attrs = tree.children
+        keys_seen = set()
         for attr in attrs:
+            key = str(attr.children[0])
+            if key in keys_seen:
+                self.err(attr.children[0], f"attribute '{key}' given twice")
+            keys_seen.add(key)
             self.visit(attr)
         if self.env.declared_here(name):
             self.err(name, f"'{name}' already declared in this scope")
@@ -170,9 +192,20 @@ class Checker(Interpreter):
 
     def attr(self, tree):
         key, expr = tree.children
-        typ, _ = self.visit(expr)
+        typ, value = self.visit(expr)
+        if key not in EXERCISE_ATTRIBUTES:
+            hint = did_you_mean(key, EXERCISE_ATTRIBUTES)
+            self.err(key, f"unknown attribute '{key}'{hint}")
+            return
         if typ not in ("string", ERR):
             self.err(key, f"attribute '{key}' must be a string")
+            return
+
+        allowed = EXERCISE_ATTRIBUTES[key]
+        # value is None when the text comes from a variable; then we can't tell
+        if allowed is not None and value is not None and value not in allowed:
+            hint = did_you_mean(value, allowed)
+            self.err(key, f"'{value}' is not a valid {key}{hint}")
 
     # --- routine / week / day / session ---
 
@@ -297,7 +330,7 @@ class Checker(Interpreter):
         return "float", float(tree.children[0])
 
     def str_lit(self, tree):
-        return "string", None
+        return "string", str(tree.children[0])[1:-1]     # without the quotes
 
     def true(self, tree):
         return "bool", None

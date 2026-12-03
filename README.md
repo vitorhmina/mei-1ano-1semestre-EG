@@ -43,8 +43,8 @@ python -m liftplan check examples/first_draft.lp
 ```
 
 ```text
+line 2: unknown attribute 'equpment' (did you mean 'equipment'?)
 line 7: 'Deadlift' is not a declared exercise
-line 8: rpe 15 out of range [1, 10]
 ...
 ```
 
@@ -146,6 +146,7 @@ TODO.md                     o que falta fazer na Parte II
    - 4.3 Limitações
 5. Alterações à Linguagem (Parte II)
    - 5.1 Unidades
+   - 5.2 Atributos dos exercícios
 6. Análise Estática
    - 6.1 Intervalo de volume
 7. Transformação
@@ -205,8 +206,8 @@ program MyGymPlan {
     exercise Squat          { category: "legs", equipment: "barbell" }
     exercise LegPress       { category: "legs", equipment: "machine" }
     exercise ShoulderPress  { category: "shoulders", equipment: "dumbbells" }
-    exercise Crunch         { category: "abs" }
-    exercise LegRaise       { category: "abs" }
+    exercise Crunch         { category: "core" }
+    exercise LegRaise       { category: "core" }
 
     routine Gym {
         week 1 {
@@ -481,6 +482,7 @@ A gramática do Capítulo 2 só verifica a **forma** de um programa. Não sabe, 
 | Valores | Não se divide por uma constante igual a zero. Um `rpe` conhecido está entre 1 e 10. |
 | Estrutura | As semanas são numeradas 1, 2, 3, ... por ordem. |
 | | Cada dia aparece no máximo uma vez por semana; os nomes das sessões de um dia são diferentes. |
+| Exercícios | Um exercício só aceita as chaves `category`, `muscle` e `equipment`, cada uma no máximo uma vez; `category` e `muscle` só aceitam valores de uma lista (Secção 5.2). |
 | Métrica | Volume garantido de cada sessão e do programa (Secção 3.4). |
 
 *Tabela 5: Propriedades semânticas que a sintaxe não decide.*
@@ -729,6 +731,61 @@ ER { rest.valid = expr.valid and numeric(expr.type)
 ```
 
 Testes: `tests/test_units.py`.
+
+## 5.2 Atributos dos exercícios
+
+Na Parte I, um exercício aceitava qualquer chave com qualquer texto, por isso um erro como `catgory: "chest"` passava despercebido. Agora as chaves e os valores são verificados:
+
+| Chave | Valores aceites |
+|---|---|
+| `category` | `chest`, `back`, `shoulders`, `arms`, `legs`, `core`, `full body` |
+| `muscle` | `chest`, `lats`, `upper back`, `lower back`, `traps`, `shoulders`, `biceps`, `triceps`, `forearms`, `abs`, `obliques`, `quads`, `hamstrings`, `glutes`, `calves` |
+| `equipment` | qualquer texto |
+
+Por exemplo, estas declarações:
+
+```text
+program P {
+    exercise Squat { category: "legs", equpment: "barbell" }
+    exercise Row   { category: "back" }
+    exercise Lunge { category: "legz" }
+    exercise Plank { category: "core", category: "abs" }
+    ...
+```
+
+dão estes erros:
+
+```text
+line 2: unknown attribute 'equpment' (did you mean 'equipment'?)
+line 4: 'legz' is not a valid category (did you mean 'legs'?)
+line 5: attribute 'category' given twice
+line 5: 'abs' is not a valid category
+```
+
+Decisões:
+
+- **O equipamento é texto livre.** Há demasiados tipos de equipamento (barra, halteres, máquinas, elásticos, barra de porta, ...) para uma lista fixa ser útil; uma lista curta obrigaria a escrever o que não se tem.
+- **Nenhuma chave é obrigatória.** Os programas da Parte I continuam válidos, desde que usem valores da lista.
+- **A gramática não muda.** As chaves continuam a ser `ID` e os valores expressões; a verificação é semântica, para dar mensagens claras com uma sugestão (`did you mean ...?`) em vez de um erro de sintaxe.
+- **Só se verifica um valor conhecido.** Um texto literal ou uma constante é verificado; uma variável só tem valor durante a execução, por isso é aceite. Para isso, um texto literal passa a ter valor constante (`cv`), tal como os números.
+
+Na gramática de atributos, `attr` sintetiza a sua chave (`key`) e `attrs` o conjunto das chaves já vistas (`keys`), o que permite detetar chaves repetidas:
+
+```text
+attrs : attrs "," attr
+ER { attrs[1].keys  = attrs[2].keys | {attr.key};
+     attrs[1].valid = attrs[2].valid and attr.valid
+                      and attr.key not in attrs[2].keys; }
+
+attr : ID ":" expr
+ER { attr.key   = str(ID);
+     attr.valid = expr.valid and attr.key in ATTRS
+                  and (expr.type == "string" or expr.type == "error")
+                  and (ATTRS[attr.key] is None or expr.cv is None
+                       or expr.cv in ATTRS[attr.key]); }
+```
+
+Testes: `tests/test_exercises.py`.
 
 ---
 

@@ -12,8 +12,8 @@ program MyGymPlan {
     exercise Squat          { category: "legs", equipment: "barbell" }
     exercise LegPress       { category: "legs", equipment: "machine" }
     exercise ShoulderPress  { category: "shoulders", equipment: "dumbbells" }
-    exercise Crunch         { category: "abs" }
-    exercise LegRaise       { category: "abs" }
+    exercise Crunch         { category: "core" }
+    exercise LegRaise       { category: "core" }
 
     routine Gym {
         week 1 {

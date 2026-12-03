@@ -19,7 +19,7 @@ def program(*sessions, decls=""):
     """A valid program with one session per (day, body), all in week 1."""
     days = " ".join(f'{day} {{ session "S{i}" {{ {body} }} }}'
                     for i, (day, body) in enumerate(sessions))
-    src = (f'program P {{ exercise Squat {{ category: "lower" }} {decls} '
+    src = (f'program P {{ exercise Squat {{ category: "legs" }} {decls} '
            f'routine R {{ week 1 {{ {days} }} }} }}')
     assert check(src)[0] == []
     return build_control_flow_graph(src)
