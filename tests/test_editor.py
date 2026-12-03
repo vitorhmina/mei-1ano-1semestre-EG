@@ -67,3 +67,9 @@ def test_the_command_reads_stdin_and_writes_json():
     out = subprocess.run([sys.executable, "-m", "liftplan", "editor"], cwd=ROOT,
                          input=read("dead_code.lp").encode("utf-8"), capture_output=True, check=True)
     assert len(json.loads(out.stdout)["diagnostics"]) == 3
+
+
+def test_the_demo_file_has_one_warning_and_a_volume_per_session():
+    result = analyze(read("editor_demo.lp"))
+    assert [(d["line"], d["severity"]) for d in result["diagnostics"]] == [(23, "warning")]
+    assert [v["line"] for v in result["volumes"]] == [15, 29]

@@ -27,7 +27,7 @@ def both(src):
 
 
 # ---- the graph run gives the same volumes as walking the tree ----------------
-@pytest.mark.parametrize("name", ["gym_split.lp", "home_workout.lp", "leg_day.lp", "dead_code.lp"])
+@pytest.mark.parametrize("name", ["gym_split.lp", "home_workout.lp", "leg_day.lp", "dead_code.lp", "editor_demo.lp"])
 def test_same_volumes_as_the_tree_on_the_examples(name):
     graph, walk = both((EXAMPLES / name).read_text(encoding="utf-8"))
     assert graph == walk

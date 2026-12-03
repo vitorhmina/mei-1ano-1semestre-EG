@@ -21,6 +21,6 @@ npm run compile
 
 In Windows PowerShell, if it says "running scripts is disabled", use `npm.cmd` instead of `npm`.
 
-Then open this folder in VS Code and press **F5**. A second VS Code window opens on `examples/`; open any `.lp` file there (try `dead_code.lp` and `first_draft.lp`).
+Then open this folder in VS Code and press **F5**. A second VS Code window opens on `examples/`; open any `.lp` file there. `editor_demo.lp` is made for showing the extension: it lists edits to try live at the bottom.
 
 If `python` isn't the Python with Lark, set **LiftPlan: Python Path** (`liftplan.pythonPath`) in the settings.
