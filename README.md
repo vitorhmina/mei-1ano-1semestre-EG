@@ -193,8 +193,8 @@ O primeiro exemplo é o plano de ginásio de uma pessoa comum: três treinos por
 ```text
 program MyGymPlan {
     // my current working weights
-    var bench : float = 60.0;
-    var squat : float = 70.0;
+    var bench_weight : float = 60.0;
+    var squat_weight : float = 70.0;
 
     exercise BenchPress     { category: "chest", equipment: "barbell" }
     exercise InclineDumbbellPress { category: "chest", equipment: "dumbbells" }
@@ -212,9 +212,9 @@ program MyGymPlan {
         week 1 {
             monday {
                 session "Chest & Triceps" {
-                    do BenchPress sets 4 reps 8 load bench kg rpe 8;
+                    do BenchPress sets 4 reps 8 load bench_weight kg rpe 8;
                     if (last_rpe <= 7.0) {            // felt easy: go up next time
-                        bench = bench + 2.5;
+                        bench_weight = bench_weight + 2.5;
                     }
                     rest 2 min;
                     do InclineDumbbellPress sets 3 reps 10 load 20.0 kg;
@@ -233,9 +233,9 @@ program MyGymPlan {
             }
             friday {
                 session "Legs & Shoulders" {
-                    do Squat sets 4 reps 8 load squat kg rpe 8;
+                    do Squat sets 4 reps 8 load squat_weight kg rpe 8;
                     if (last_rpe <= 7.0) {
-                        squat = squat + 5.0;
+                        squat_weight = squat_weight + 5.0;
                     }
                     rest 2 min;
                     do LegPress sets 3 reps 12 load 120.0 kg;
@@ -252,9 +252,9 @@ program MyGymPlan {
         week 2 {
             monday {
                 session "Chest & Triceps" {
-                    do BenchPress sets 4 reps 8 load bench kg rpe 8;
+                    do BenchPress sets 4 reps 8 load bench_weight kg rpe 8;
                     if (last_rpe <= 7.0) {
-                        bench = bench + 2.5;
+                        bench_weight = bench_weight + 2.5;
                     }
                     rest 2 min;
                     do InclineDumbbellPress sets 3 reps 10 load 22.0 kg;
@@ -273,7 +273,7 @@ program MyGymPlan {
             }
             friday {
                 session "Legs & Shoulders" {
-                    do Squat sets 4 reps 8 load squat kg rpe 8;
+                    do Squat sets 4 reps 8 load squat_weight kg rpe 8;
                     rest 2 min;
                     do LegPress sets 3 reps 12 load 130.0 kg;
                     rest 90 s;
@@ -292,7 +292,7 @@ program MyGymPlan {
 
 *Listagem 1: Programa `MyGymPlan` (ficheiro `examples/gym_split.lp`).*
 
-O volume de uma prescrição é `sets * reps * load` (sem `load`, vale 1). Diz-se "garantido" porque só conta o que se sabe antes de executar. As séries de supino e de agachamento usam as variáveis `bench` e `squat`, que podem mudar com o `if`, por isso não entram na conta; as outras cargas são literais. Cada sessão pertence a um dia da semana, o que permite exportar o plano para um calendário (Secção 7.1). Os volumes garantidos são:
+O volume de uma prescrição é `sets * reps * load` (sem `load`, vale 1). Diz-se "garantido" porque só conta o que se sabe antes de executar. As séries de supino e de agachamento usam as variáveis `bench_weight` e `squat_weight`, que podem mudar com o `if`, por isso não entram na conta; as outras cargas são literais. Cada sessão pertence a um dia da semana, o que permite exportar o plano para um calendário (Secção 7.1). Os volumes garantidos são:
 
 | Semana | Sessão | Cálculo | Volume |
 |---|---|---|---:|
@@ -758,7 +758,7 @@ Como a LiftPlan é estruturada (não há saltos) e todos os ciclos têm contagem
 
 **Pressupostos.** Os valores predefinidos são desconhecidos antes do treino, mas limitados: `last_rpe` em [1, 10] (a escala de RPE) e `fatigue` em [0, 10]. Podem mudar a cada leitura. O programa já passou na verificação semântica (Capítulo 3).
 
-**Resultados.** No programa `MyGymPlan` (`examples/gym_split.lp`), o volume garantido não contava as séries de supino e de agachamento, porque as cargas são variáveis. A análise sabe que na semana 1 `bench` vale 60.0 e `squat` 70.0, por isso essas sessões ficam com um valor exato ("Chest & Triceps": `1500 + 4*8*60.0` = **3420.0**). Depois do `if`, cada carga pode ter subido ou não, e na semana 2 a série vale `4*8*[60.0, 62.5]`: a sessão fica em **[3480.0, 3560.0]**, e a de pernas em `5256 + 4*8*[70.0, 75.0]` = **[7496.0, 7656.0]**. No exemplo `leg_day.lp`, a carga do agachamento muda dentro de um `repeat` consoante o `last_rpe`, e há um `circuit` dentro de um `if` sem `else` (só se faz quando não se está cansado). O resultado, **[1800.0, 5060.0]**, é exato: o mínimo é o caminho cansado, com a carga a descer (`8 * (80 + 75 + 70)`), e o máximo o caminho normal, com a carga a subir e o circuito (`8 * (100 + 102.5 + 105) + 2600`).
+**Resultados.** No programa `MyGymPlan` (`examples/gym_split.lp`), o volume garantido não contava as séries de supino e de agachamento, porque as cargas são variáveis. A análise sabe que na semana 1 `bench_weight` vale 60.0 e `squat_weight` 70.0, por isso essas sessões ficam com um valor exato ("Chest & Triceps": `1500 + 4*8*60.0` = **3420.0**). Depois do `if`, cada carga pode ter subido ou não, e na semana 2 a série vale `4*8*[60.0, 62.5]`: a sessão fica em **[3480.0, 3560.0]**, e a de pernas em `5256 + 4*8*[70.0, 75.0]` = **[7496.0, 7656.0]**. No exemplo `leg_day.lp`, a carga do agachamento muda dentro de um `repeat` consoante o `last_rpe`, e há um `circuit` dentro de um `if` sem `else` (só se faz quando `feeling_tired` é falso). O resultado, **[1800.0, 5060.0]**, é exato: o mínimo é o caminho cansado, com a carga a descer (`8 * (80 + 75 + 70)`), e o máximo o caminho normal, com a carga a subir e o circuito (`8 * (100 + 102.5 + 105) + 2600`).
 
 **Evidência.** Além de testes com valores calculados à mão, `tests/test_volume_range.py` corre o mesmo interpretador com valores concretos aleatórios de `last_rpe` e `fatigue` (300 execuções por exemplo, cada uma um só caminho) e verifica que o volume de cada execução fica sempre dentro do intervalo calculado.
 
@@ -785,7 +785,7 @@ Como a LiftPlan é estruturada (não há saltos) e todos os ciclos têm contagem
 - **Ficha de treino.** A descrição é escrita como indicações para quem treina, e não como código. Usa os valores da análise de volume (Secção 6.1):
   - Os nomes dos exercícios ficam separados em palavras (`InclineDumbbellPress` → `Incline Dumbbell Press`). Uma prescrição fica `Bench Press: 4 × 8 @ 60 kg (RPE 8)`, ou `Crunch: 20 reps` quando há uma só série.
   - Um valor conhecido aparece como número. Um valor que muda aparece como intervalo, sem o nome da variável (`Bench Press: 4 × 8 @ 60–62.5 kg`, na semana 2).
-  - As regras do programa ficam como frases. As condições sobre `last_rpe` e `fatigue` ficam por palavras (`If the last set was RPE 7 or less:`, `If fatigue is above 7 ...`). Uma variável usada como carga é "o teu peso" (`add 2.5 kg to your bench weight (now 62.5 kg)`). Uma regra de uma só linha fica numa linha.
+  - As regras do programa ficam como frases. As condições sobre `last_rpe` e `fatigue` ficam por palavras (`If the last set was RPE 7 or less:`, `If fatigue is above 7 ...`). Uma variável usada como carga aparece como o peso do atleta: `bench_weight = bench_weight + 2.5` fica `add 2.5 kg to your bench weight (now 62.5 kg)`. Uma regra de uma só linha fica numa linha.
   - Os ciclos ficam como rondas (`Circuit, 3 rounds:`, `Repeat 3 times:`). Um ramo que nunca corre (condição sempre falsa, `repeat 0 times`) não aparece.
   - No fim vem o volume da sessão (`Total volume: 7,136 kg`), ou o total de repetições se a sessão for só de peso corporal.
 

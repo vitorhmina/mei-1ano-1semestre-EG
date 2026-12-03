@@ -151,16 +151,19 @@ def test_a_weight_that_may_have_gone_up_shows_its_range():
 
 
 def test_rules_read_as_directions():
-    assert description(example("leg_day.lp")).splitlines()[:9] == [
-        "Weight: 100 kg",
+    assert description(example("leg_day.lp")).splitlines()[:12] == [
+        "Squat weight: 100 kg",
         "If fatigue is above 7 and the last set was RPE 9 or more:",
-        "   Tired: yes",
-        "   Weight: 80 kg",
+        "   Feeling tired: yes",
+        "   Squat weight: 80 kg",
         "Repeat 3 times:",
         "   Squat: 8 reps @ 70–105 kg (RPE 8)",
         "   If the last set was more than RPE 9:",
-        "      Take 5 kg off your weight (now 65–100 kg)",
+        "      Take 5 kg off your squat weight (now 65–100 kg)",
         "   Otherwise:",
+        "      Add 2.5 kg to your squat weight (now 72.5–107.5 kg)",
+        "   Rest 2 min",
+        "If not feeling tired:",
     ]
 
 
