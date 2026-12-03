@@ -1,4 +1,4 @@
-"""Volume range analysis (liftplan/volume.py)."""
+"""Volume range analysis (liftplan/analysis/volume_range.py)."""
 import math
 import random
 from pathlib import Path
@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from liftplan import check, parser, volume_ranges
-from liftplan.volume import LIMIT, Interval, VolumeAnalysis
+from liftplan.analysis.volume_range import LIMIT, Interval, VolumeAnalysis
 
 EXAMPLES = Path(__file__).resolve().parent.parent / "examples"
 VALID = ["gym_split.lp", "home_workout.lp", "leg_day.lp"]
@@ -23,7 +23,7 @@ def analyse(src):
 
 def session(body, decls=""):
     """Volume range of a one-session program."""
-    return analyse(f'program P {{ exercise Squat {{ category: "lower" }} {decls} '
+    return analyse(f'program P {{ exercise Squat {{ category: "legs" }} {decls} '
                    f'routine R {{ week 1 {{ monday {{ session "S" {{ {body} }} }} }} }} }}'
                    ).sessions[0].volume
 
@@ -150,7 +150,7 @@ def test_integer_division_floors():
 
 
 def test_global_variables_flow_between_sessions_in_calendar_order():
-    src = ('program P { exercise Squat { category: "lower" } var light : bool = false; '
+    src = ('program P { exercise Squat { category: "legs" } var light : bool = false; '
            'routine R { week 1 { '
            'thursday { session "B" { if (light) { do Squat sets 1 reps 1 load 10; } '
            '                         else { do Squat sets 1 reps 1 load 20; } } } '

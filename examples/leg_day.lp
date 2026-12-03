@@ -1,6 +1,5 @@
 program LegDay {
-    const usual : float = 100.0;
-    var tired : bool = false;
+    const normal_weight : float = 100.0;
 
     exercise Squat        { category: "legs", equipment: "barbell" }
     exercise WalkingLunge { category: "legs", equipment: "dumbbells" }
@@ -10,17 +9,17 @@ program LegDay {
         week 1 {
             saturday {
                 session "Leg Day" {
-                    var weight : float = usual;
-                    if (fatigue > 7 and last_rpe >= 9.0) {    // rough week: go lighter
-                        tired = true;
-                        weight = usual * 0.8;
+                    var squat_weight : float = normal_weight;
+                    var tired : bool = fatigue > 7;           // how you feel before you start
+                    if (tired) {                              // rough week: go lighter
+                        squat_weight = normal_weight * 0.8;
                     }
                     repeat 3 times {
-                        do Squat sets 1 reps 8 load weight kg rpe 8;
+                        do Squat sets 1 reps 8 load squat_weight kg rpe 8;
                         if (last_rpe > 9.0) {                 // too heavy: drop a bit
-                            weight = weight - 5.0;
+                            squat_weight = squat_weight - 5.0;
                         } else {
-                            weight = weight + 2.5;
+                            squat_weight = squat_weight + 2.5;
                         }
                         rest 2 min;
                     }

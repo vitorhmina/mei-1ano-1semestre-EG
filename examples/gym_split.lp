@@ -1,10 +1,10 @@
 program MyGymPlan {
     // my current working weights
-    var bench : float = 60.0;
-    var squat : float = 70.0;
+    var bench_weight : float = 60.0;
+    var squat_weight : float = 70.0;
 
     exercise BenchPress     { category: "chest", equipment: "barbell" }
-    exercise InclineDbPress { category: "chest", equipment: "dumbbells" }
+    exercise InclineDumbbellPress { category: "chest", equipment: "dumbbells" }
     exercise TricepPushdown { category: "arms", equipment: "cable" }
     exercise LatPulldown    { category: "back", equipment: "machine" }
     exercise SeatedRow      { category: "back", equipment: "cable" }
@@ -12,19 +12,19 @@ program MyGymPlan {
     exercise Squat          { category: "legs", equipment: "barbell" }
     exercise LegPress       { category: "legs", equipment: "machine" }
     exercise ShoulderPress  { category: "shoulders", equipment: "dumbbells" }
-    exercise Crunch         { category: "abs" }
-    exercise LegRaise       { category: "abs" }
+    exercise Crunch         { category: "core" }
+    exercise LegRaise       { category: "core" }
 
     routine Gym {
         week 1 {
             monday {
                 session "Chest & Triceps" {
-                    do BenchPress sets 4 reps 8 load bench kg rpe 8;
+                    do BenchPress sets 4 reps 8 load bench_weight kg rpe 8;
                     if (last_rpe <= 7.0) {            // felt easy: go up next time
-                        bench = bench + 2.5;
+                        bench_weight = bench_weight + 2.5;
                     }
                     rest 2 min;
-                    do InclineDbPress sets 3 reps 10 load 20.0 kg;
+                    do InclineDumbbellPress sets 3 reps 10 load 20.0 kg;
                     rest 90 s;
                     do TricepPushdown sets 3 reps 12 load 25.0 kg;
                 }
@@ -40,9 +40,9 @@ program MyGymPlan {
             }
             friday {
                 session "Legs & Shoulders" {
-                    do Squat sets 4 reps 8 load squat kg rpe 8;
+                    do Squat sets 4 reps 8 load squat_weight kg rpe 8;
                     if (last_rpe <= 7.0) {
-                        squat = squat + 5.0;
+                        squat_weight = squat_weight + 5.0;
                     }
                     rest 2 min;
                     do LegPress sets 3 reps 12 load 120.0 kg;
@@ -59,12 +59,12 @@ program MyGymPlan {
         week 2 {
             monday {
                 session "Chest & Triceps" {
-                    do BenchPress sets 4 reps 8 load bench kg rpe 8;
+                    do BenchPress sets 4 reps 8 load bench_weight kg rpe 8;
                     if (last_rpe <= 7.0) {
-                        bench = bench + 2.5;
+                        bench_weight = bench_weight + 2.5;
                     }
                     rest 2 min;
-                    do InclineDbPress sets 3 reps 10 load 22.0 kg;
+                    do InclineDumbbellPress sets 3 reps 10 load 22.0 kg;
                     rest 90 s;
                     do TricepPushdown sets 3 reps 12 load 25.0 kg;
                 }
@@ -80,7 +80,7 @@ program MyGymPlan {
             }
             friday {
                 session "Legs & Shoulders" {
-                    do Squat sets 4 reps 8 load squat kg rpe 8;
+                    do Squat sets 4 reps 8 load squat_weight kg rpe 8;
                     rest 2 min;
                     do LegPress sets 3 reps 12 load 130.0 kg;
                     rest 90 s;

@@ -8,7 +8,7 @@ from liftplan import check, parser
 def session(body, decls=""):
     """Check a one-session program; return (errors, total volume)."""
     errors, total, _ = check(
-        f'program P {{ exercise Squat {{ category: "lower" }} {decls} '
+        f'program P {{ exercise Squat {{ category: "legs" }} {decls} '
         f'routine R {{ week 1 {{ monday {{ session "S" {{ {body} }} }} }} }} }}')
     return errors, total
 
@@ -68,5 +68,5 @@ def test_a_unit_without_a_value_is_read_as_a_variable():
 @pytest.mark.parametrize("bad", ["rest 90 kg kg;", "rest 90 s s;", "do Squat sets 3 reps 5 kg;"])
 def test_unit_in_the_wrong_place_is_a_syntax_error(bad):
     with pytest.raises(UnexpectedInput):
-        parser.parse(f'program P {{ exercise Squat {{ category: "x" }} routine R {{ '
+        parser.parse(f'program P {{ exercise Squat {{ category: "legs" }} routine R {{ '
                      f'week 1 {{ monday {{ session "S" {{ {bad} }} }} }} }} }}')

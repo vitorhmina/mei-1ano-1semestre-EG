@@ -1,5 +1,5 @@
 program MyFirstPlan {
-    exercise Squat { category: "legs" }
+    exercise Squat { category: "legs", equpment: "barbell" }
     routine Gym {
         week 1 {
             monday {
