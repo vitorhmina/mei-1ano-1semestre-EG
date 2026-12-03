@@ -102,6 +102,16 @@ python -m liftplan from-ics out/gym_split.ics          # reconstrói o programa 
 
 No Google Calendar: *Definições → Importar e exportar → Importar*, e escolher o ficheiro `.ics`.
 
+Extensão para o VS Code, com realce de sintaxe, erros e avisos enquanto se escreve, a estrutura do programa e o volume de cada sessão (Secção 8.1). Requer Node.js:
+
+```bash
+cd liftplan/language/vscode-extension
+npm install
+npm run compile
+```
+
+Depois, abrir essa pasta no VS Code e carregar em **F5**: abre-se uma segunda janela com a pasta `examples/`, onde os ficheiros `.lp` já têm o suporte da extensão.
+
 Testes: `python -m pytest`
 
 ### Estrutura do repositório
@@ -109,10 +119,12 @@ Testes: `python -m pytest`
 ```text
 liftplan/                   pacote Python
   cli.py                    linha de comandos (`python -m liftplan`)
+  editor.py                 o que a extensão do VS Code pede: erros, avisos, estrutura e volumes em JSON
   language/                 a linguagem (Parte I)
     grammar.lark            gramática (Lark, LALR)
     parser.py               analisador sintático gerado pelo Lark a partir da gramática
     checker.py              análise semântica (gramática de atributos) e volume garantido
+    vscode-extension/       extensão para o VS Code (TypeScript e gramática TextMate)
   flow_graph/               grafos do programa (representação intermédia)
     control_flow.py         grafo de fluxo de controlo (CFG): ordem de execução, métricas e DOT
   analysis/                 análises estáticas
@@ -160,6 +172,8 @@ TODO.md                     o que falta fazer na Parte II
    - 6.2 Código morto
 7. Transformação
    - 7.1 Exportação para calendário (iCalendar)
+8. Integração com Ferramentas
+   - 8.1 Extensão para o VS Code
 
 ---
 
@@ -964,3 +978,30 @@ A ficha de treino tem testes próprios (o texto exato das sessões das Listagens
 - As horas são "flutuantes" (sem fuso horário): a aplicação usa o fuso do calendário. A duração é fixa (`--duration`), e não estimada a partir das séries e dos descansos.
 - O que depende de `last_rpe` e `fatigue` só se sabe durante o treino, por isso fica como instrução condicional e não como valor.
 - A reconstrução só funciona com o ficheiro gerado por `export`. As aplicações de calendário descartam as propriedades `X-LIFTPLAN-*` quando exportam de novo.
+
+---
+
+# 8 Integração com Ferramentas
+
+## 8.1 Extensão para o VS Code
+
+**Propósito.** A linha de comandos só mostra os erros depois de se gravar e correr o ficheiro. Num editor, quem escreve o plano vê logo o que está mal, onde está, e quanto volume cada sessão vai ter. A extensão (`liftplan/language/vscode-extension/`) dá ao VS Code:
+
+- **realce de sintaxe** das palavras reservadas, tipos, dias, unidades, texto e comentários;
+- **erros e avisos enquanto se escreve**: erros de sintaxe, erros semânticos (Tabela 5) e o código morto (Secção 6.2), sublinhados no sítio certo e listados no painel *Problems*. O código morto aparece como aviso e esbatido;
+- **a estrutura do programa** no painel *Outline*: programa, rotinas, semanas, dias e sessões, e ainda as variáveis globais e os exercícios;
+- **o volume de cada sessão** por cima dela (`Volume: 1800 to 5060 kg`), vindo da análise da Secção 6.1.
+
+**Abordagem.** A extensão parte do modelo dado nas aulas, sem *Language Server*, e tem duas partes:
+
+- **Realce** (`syntaxes/liftplan.tmLanguage.json`): uma gramática TextMate, que o VS Code aplica sozinho. É só lexical: reconhece palavras e padrões, sem saber se o programa é válido.
+- **Análise** (`src/extension.ts`): quando o ficheiro muda, a extensão espera que se pare de escrever (300 ms), envia o texto a `python -m liftplan editor` e mostra o JSON que recebe. Esse comando (`liftplan/editor.py`) usa o mesmo parser, a mesma verificação semântica e as mesmas análises da linha de comandos, por isso o editor e o CLI dão sempre os mesmos resultados. A extensão não analisa nada sozinha.
+
+Para o editor sublinhar o sítio exato do erro, não basta a linha. A verificação semântica passou a guardar, para cada erro, o nó ou *token* onde ele está (linha e coluna de início e de fim), e a análise de código morto devolve o `if` ou o ciclo a que cada aviso se refere. Um erro sobre uma construção que ocupa várias linhas (um `if`, uma sessão) fica sublinhado só na primeira. Nos erros de sintaxe, a mensagem diz o que se esperava naquele ponto (`unexpected '}'; expected ';', 'load', 'rpe'`). Se o programa tem erros, as análises não correm, porque partem de um programa válido; a estrutura continua a aparecer.
+
+**Evidência.** Os testes (`tests/test_editor.py`) verificam as posições dos erros de sintaxe e semânticos (o sublinhado cai exatamente sobre `equpment`), os três avisos de `examples/dead_code.lp`, a estrutura e o volume de `examples/leg_day.lp`, e que o comando lê o programa do *standard input* e escreve JSON.
+
+**Limitações.**
+
+- Cada alteração corre um processo Python novo. Para os exemplos é instantâneo; para programas muito grandes, um *Language Server* que fique a correr seria melhor.
+- A extensão não está publicada: corre a partir do repositório (F5), porque precisa do pacote `liftplan` ao lado.

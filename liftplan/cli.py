@@ -7,6 +7,7 @@
     analyze    both analyses, one after the other
     export     calendar file (.ics) for Google Calendar, Outlook, ...
     from-ics   rebuild the program from an exported calendar
+    editor     JSON for the VS Code extension (program text on stdin)
 """
 import argparse
 import os
@@ -136,6 +137,11 @@ def cmd_from_ics(args):
         sys.stdout.write(source)
 
 
+def cmd_editor(args):
+    from .editor import main as editor_main
+    editor_main()
+
+
 def iso_date(text):
     return datetime.strptime(text, "%Y-%m-%d").date()
 
@@ -187,6 +193,9 @@ def main(argv=None):
     p.add_argument("file", help="calendar made by 'export' (.ics)")
     p.add_argument("-o", "--output", help="output .lp file (default: stdout)")
     p.set_defaults(run=cmd_from_ics)
+
+    p = sub.add_parser("editor", help="JSON for the VS Code extension (program on stdin)")
+    p.set_defaults(run=cmd_editor)
 
     args = ap.parse_args(argv)
     try:

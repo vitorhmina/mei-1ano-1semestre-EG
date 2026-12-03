@@ -103,6 +103,7 @@ class Checker(Interpreter):
         self.env.insert("last_rpe", Entry("float", "builtin", None))
         self.env.insert("fatigue", Entry("int", "builtin", None))
         self.errors = []
+        self.places = []        # where each error is, for the editor (same order)
         self.sessions = {}      # (week, day, session name) -> guaranteed volume
 
         # where we are in the calendar, for the week/day/session rules
@@ -113,11 +114,10 @@ class Checker(Interpreter):
         self.session_names = set()
 
     def err(self, node, msg):
-        if isinstance(node, Token):
-            line = node.line
-        else:
-            line = getattr(node.meta, "line", "?")
+        where = node if isinstance(node, Token) else node.meta
+        line = getattr(where, "line", "?")
         self.errors.append(f"line {line}: {msg}")
+        self.places.append(where)
 
     def expect_numeric(self, node, typ, what):
         if typ not in NUMERIC and typ != ERR:
@@ -422,6 +422,13 @@ def check_tree(tree):
     checker = Checker()
     total = checker.visit(tree)
     return checker.errors, total, checker.sessions
+
+
+def check_with_places(tree):
+    """[(error message without the "line N: ", Token or Meta it's about)]"""
+    checker = Checker()
+    checker.visit(tree)
+    return [(error.split(": ", 1)[1], where) for error, where in zip(checker.errors, checker.places)]
 
 
 def check(source):

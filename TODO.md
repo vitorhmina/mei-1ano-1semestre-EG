@@ -81,7 +81,7 @@ Legenda: ⭐ escolhido (a fazer) · *(opcional)* só se houver tempo
 - [x] Renderização automática do CFG para SVG/PNG/PDF (`-o x.svg`; encontra o Graphviz mesmo fora do PATH)
 - [ ] ⭐ Relatório HTML por programa: CFG, volumes, avisos e folha de treino (para a demo)
 - [ ] *(opcional)* Notebook Jupyter que percorre o pipeline passo a passo
-- [ ] *(opcional)* Realce de sintaxe para VS Code (gramática TextMate)
+- [x] Extensão para o VS Code: realce (TextMate), erros e avisos com posição, estrutura e volume por sessão (Secção 8.1)
 - [ ] *(opcional)* Diagnósticos em tempo real via Language Server
 - [ ] ⭐ Explicar a arquitetura no relatório (diagrama: parser → AST → checker → CFG → análises/transformações → CLI)
 
