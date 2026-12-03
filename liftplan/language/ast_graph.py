@@ -1,7 +1,7 @@
 """The AST drawn as a tree (DOT, for Graphviz): `python -m liftplan ast FILE -o x.svg`.
 
 One box per node, with its kind and its plain values (names, numbers,
-operators); one arrow per child, labelled with the field it's in
+operators, and the type of each expression once it's checked); one arrow per child, labelled with the field it's in
 (`cond`, `then`, `body`, ...). Colours tell the three layers apart:
 the program's structure, statements and expressions.
 """
@@ -35,6 +35,15 @@ def _escape(text):
 
 
 def label(node):
+    """What's written in the box: the node and its plain values, and for an
+    expression the type the checker gave it (when it has been checked)."""
+    text = _label(node)
+    if isinstance(node, EXPRESSIONS) and node.type is not None:
+        text += f"\\n: {node.type}"
+    return text
+
+
+def _label(node):
     """The kind of node and its plain values, e.g. `Perform\\nexercise: Squat`."""
     if isinstance(node, ast.StrLit):
         return _escape(f'"{node.value}"')

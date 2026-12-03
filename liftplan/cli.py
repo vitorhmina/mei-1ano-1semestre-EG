@@ -169,7 +169,9 @@ def cmd_format(args):
 
 def cmd_ast(args):
     from .language.ast_graph import find_session, to_dot
+    from .language.checker import check_program
     program = read_ast(args.file)
+    check_program(program)          # fills in the types drawn on the expressions
     root = program
     if args.session:
         root = find_session(program, args.session)

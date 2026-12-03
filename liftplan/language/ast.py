@@ -10,9 +10,16 @@ needs (keywords, `;`, brackets, the precedence layers of expressions).
     source --parser--> Lark tree --to_ast--> AST --pretty--> source
 
 Every node keeps where it came from in the file (`pos`, and `name_pos`
-for the name of a declaration), for error messages and the editor. Those
-fields don't count when two nodes are compared, so two programs are equal
-when they mean the same, wherever they are written.
+for the name of a declaration), for error messages and the editor.
+
+The semantic checker (checker.py) then fills in what the syntax alone
+doesn't say: the `type` of every expression, and for every name, `=` and
+`do`, the declaration it refers to (`decl`). The tools after the checker
+use those instead of looking names up again.
+
+Positions and the checker's notes don't count when two nodes are
+compared, so two programs are equal when they are written the same way,
+wherever they are in the file.
 """
 from dataclasses import dataclass, field
 from typing import List, Optional, Union
@@ -42,30 +49,50 @@ def _pos():
     return field(default=None, compare=False, repr=False)
 
 
+def _note():
+    """Filled in by the checker; None until then."""
+    return field(default=None, compare=False, repr=False)
+
+
+@dataclass
+class Builtin:
+    """What `last_rpe` and `fatigue` refer to: values the athlete gives
+    during the workout, never declared in the program."""
+    name: str
+    type: str
+
+
+BUILTINS = {"last_rpe": Builtin("last_rpe", "float"), "fatigue": Builtin("fatigue", "int")}
+
+
 # ---- expressions ------------------------------------------------------------
 
 @dataclass
 class IntLit:
     value: int
     pos: Optional[Pos] = _pos()
+    type: Optional[str] = _note()
 
 
 @dataclass
 class FloatLit:
     value: float
     pos: Optional[Pos] = _pos()
+    type: Optional[str] = _note()
 
 
 @dataclass
 class StrLit:
     value: str                  # without the quotes
     pos: Optional[Pos] = _pos()
+    type: Optional[str] = _note()
 
 
 @dataclass
 class BoolLit:
     value: bool
     pos: Optional[Pos] = _pos()
+    type: Optional[str] = _note()
 
 
 @dataclass
@@ -73,6 +100,8 @@ class Name:
     """A variable, constant or builtin (last_rpe, fatigue) being read."""
     name: str
     pos: Optional[Pos] = _pos()
+    type: Optional[str] = _note()
+    decl: Optional["Union[VarDecl, Builtin]"] = _note()
 
 
 @dataclass
@@ -82,6 +111,7 @@ class Binary:
     left: "Expr"
     right: "Expr"
     pos: Optional[Pos] = _pos()
+    type: Optional[str] = _note()
 
 
 @dataclass
@@ -90,6 +120,7 @@ class Unary:
     op: str                     # "not" or "-"
     operand: "Expr"
     pos: Optional[Pos] = _pos()
+    type: Optional[str] = _note()
 
 
 Expr = Union[IntLit, FloatLit, StrLit, BoolLit, Name, Binary, Unary]
@@ -114,6 +145,7 @@ class Assign:
     value: Expr
     pos: Optional[Pos] = _pos()
     name_pos: Optional[Pos] = _pos()
+    decl: Optional[VarDecl] = _note()
 
 
 @dataclass
@@ -122,6 +154,7 @@ class Quantity:
     value: Expr
     unit: Optional[str] = None
     pos: Optional[Pos] = _pos()
+    unit_pos: Optional[Pos] = _pos()
 
 
 @dataclass
@@ -134,6 +167,7 @@ class Perform:
     rpe: Optional[Expr] = None
     pos: Optional[Pos] = _pos()
     name_pos: Optional[Pos] = _pos()
+    decl: Optional["Exercise"] = _note()
 
 
 @dataclass
@@ -311,7 +345,9 @@ class ToAst(Transformer):
     @staticmethod
     def _quantity(meta, children):
         value, *unit = children
-        return Quantity(value, str(unit[0]) if unit else None, Pos.of(meta))
+        if unit:
+            return Quantity(value, str(unit[0]), Pos.of(meta), Pos.of(unit[0]))
+        return Quantity(value, None, Pos.of(meta))
 
     def if_stmt(self, meta, children):
         cond, then, *otherwise = children

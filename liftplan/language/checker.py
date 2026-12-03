@@ -1,8 +1,16 @@
 """Semantic checker for LiftPlan.
 
 This is the attribute grammar from docs/attribute_grammar.lark turned into
-code: one pass over the parse tree that keeps a symbol table, works out the
-type of every expression and collects the errors it finds.
+code: one pass over the AST (ast.py) that keeps a symbol table, works out
+the type of every expression and collects the errors it finds.
+
+The pass also fills in the AST, so the tools that come after don't have
+to work it out again:
+  - every expression gets its `type`
+  - every name read, every `=` and every `do` gets `decl`: the declaration
+    it refers to (a VarDecl, an Exercise, or a Builtin for last_rpe and
+    fatigue), following the scope rules (a session's own `w` hides a
+    global `w`)
 
 It also adds up the "guaranteed volume" of each session (sets * reps * load),
 counting only what is already known before the workout starts.
@@ -10,17 +18,18 @@ counting only what is already known before the workout starts.
 from collections import namedtuple
 from difflib import get_close_matches
 
-from lark import Token
-from lark.visitors import Interpreter
+from lark import Tree
 
+from . import ast
 from .parser import parser
 
 ERR = "error"
 NUMERIC = ("int", "float")
 
 # What the symbol table stores for a name. kind is one of var, const, builtin
-# or exercise; cv is the constant value, when we know it at compile time.
-Entry = namedtuple("Entry", "type kind cv")
+# or exercise; cv is the constant value, when we know it at compile time;
+# decl is the AST node that declares it.
+Entry = namedtuple("Entry", "type kind cv decl")
 
 # Conversion factors to the base unit (kg for loads, seconds for rests).
 # A value written without a unit is already in the base unit.
@@ -90,21 +99,29 @@ def known(result_type, left_value, right_value):
     return result_type != ERR and left_value is not None and right_value is not None
 
 
-class Checker(Interpreter):
-    """Lark calls the method named after each rule (or alias) in the grammar.
+ARITHMETIC = {
+    "+": lambda a, b: a + b,
+    "-": lambda a, b: a - b,
+    "*": lambda a, b: a * b,
+}
+
+
+class Checker:
+    """One method per kind of AST node, called by visit().
 
     Statements return the guaranteed volume they add.
-    Expressions return a pair (type, constant value or None).
+    Expressions return a pair (type, constant value or None), and leave
+    the type on the node too.
     """
 
     def __init__(self):
-        super().__init__()
         self.env = Env()
-        self.env.insert("last_rpe", Entry("float", "builtin", None))
-        self.env.insert("fatigue", Entry("int", "builtin", None))
+        for builtin in ast.BUILTINS.values():
+            self.env.insert(builtin.name, Entry(builtin.type, "builtin", None, builtin))
         self.errors = []
         self.places = []        # where each error is, for the editor (same order)
         self.sessions = {}      # (week, day, session name) -> guaranteed volume
+        self.total = 0
 
         # where we are in the calendar, for the week/day/session rules
         self.expected_week = 1
@@ -113,32 +130,33 @@ class Checker(Interpreter):
         self.current_day = None
         self.session_names = set()
 
-    def err(self, node, msg):
-        where = node if isinstance(node, Token) else node.meta
-        line = getattr(where, "line", "?")
+    def visit(self, node):
+        return getattr(self, type(node).__name__)(node)
+
+    def err(self, where, msg):
+        """`where` is a Pos (or None if we don't know)."""
+        line = where.line if where is not None else "?"
         self.errors.append(f"line {line}: {msg}")
         self.places.append(where)
 
-    def expect_numeric(self, node, typ, what):
+    def expect_numeric(self, where, typ, what):
         if typ not in NUMERIC and typ != ERR:
-            self.err(node, f"{what} must be numeric")
+            self.err(where, f"{what} must be numeric")
 
-    def quantity(self, tree, units, kind):
+    def quantity(self, q, units, kind, what):
         """Check a load or a rest: a numeric value and, optionally, a unit
         from `units`. Returns the value in the base unit, or None if it is
         only known at run time."""
-        expr, *unit = tree.children
-        typ, value = self.visit(expr)
-        self.expect_numeric(tree, typ, tree.data)
+        typ, value = self.visit(q.value)
+        self.expect_numeric(q.pos, typ, what)
 
         factor = 1
-        if unit:
-            unit_name = str(unit[0])
-            if unit_name in units:
-                factor = units[unit_name]
+        if q.unit is not None:
+            if q.unit in units:
+                factor = units[q.unit]
             else:
                 allowed = ", ".join(units)
-                self.err(unit[0], f"{tree.data} needs a {kind} unit ({allowed}), not {unit_name}")
+                self.err(q.unit_pos, f"{what} needs a {kind} unit ({allowed}), not {q.unit}")
 
         if value is None:
             return None
@@ -146,288 +164,274 @@ class Checker(Interpreter):
 
     # --- program and declarations ---
 
-    def start(self, tree):
+    def Program(self, program):
         self.env.push()
-        total = 0
-        for decl in tree.children[1:]:         # children[0] is the program name
-            total += self.visit(decl) or 0
-        return total
+        self.total = sum(self.visit(decl) or 0 for decl in program.decls)
+        return self.total
 
-    def var_decl(self, tree):
-        name, typ, expr = tree.children
+    def VarDecl(self, decl):
         # visit the initialiser first, so `var x : int = x;` can't see the new x
-        expr_type, _ = self.visit(expr)
-        if self.env.declared_here(name):
-            self.err(name, f"'{name}' already declared in this scope")
-        if not compat(str(typ), expr_type):
-            self.err(name, f"cannot initialise {typ} '{name}' with {expr_type}")
-        # a var can change, so its value is never known in advance
-        self.env.insert(str(name), Entry(str(typ), "var", None))
-        return 0
-
-    def const_decl(self, tree):
-        name, typ, expr = tree.children
-        expr_type, value = self.visit(expr)
-        if self.env.declared_here(name):
-            self.err(name, f"'{name}' already declared in this scope")
-        if not compat(str(typ), expr_type):
-            self.err(name, f"cannot initialise {typ} '{name}' with {expr_type}")
+        expr_type, value = self.visit(decl.value)
+        if self.env.declared_here(decl.name):
+            self.err(decl.name_pos, f"'{decl.name}' already declared in this scope")
+        if not compat(decl.type, expr_type):
+            self.err(decl.name_pos, f"cannot initialise {decl.type} '{decl.name}' with {expr_type}")
             value = None
-        self.env.insert(str(name), Entry(str(typ), "const", value))
+        if decl.const:
+            self.env.insert(decl.name, Entry(decl.type, "const", value, decl))
+        else:
+            # a var can change, so its value is never known in advance
+            self.env.insert(decl.name, Entry(decl.type, "var", None, decl))
         return 0
 
-    def exercise_decl(self, tree):
-        name, *attrs = tree.children
+    def Exercise(self, exercise):
         keys_seen = set()
-        for attr in attrs:
-            key = str(attr.children[0])
-            if key in keys_seen:
-                self.err(attr.children[0], f"attribute '{key}' given twice")
-            keys_seen.add(key)
-            self.visit(attr)
-        if self.env.declared_here(name):
-            self.err(name, f"'{name}' already declared in this scope")
-        self.env.insert(str(name), Entry(None, "exercise", None))
+        for attribute in exercise.attributes:
+            if attribute.key in keys_seen:
+                self.err(attribute.name_pos, f"attribute '{attribute.key}' given twice")
+            keys_seen.add(attribute.key)
+            self.visit(attribute)
+        if self.env.declared_here(exercise.name):
+            self.err(exercise.name_pos, f"'{exercise.name}' already declared in this scope")
+        self.env.insert(exercise.name, Entry(None, "exercise", None, exercise))
         return 0
 
-    def attr(self, tree):
-        key, expr = tree.children
-        typ, value = self.visit(expr)
+    def Attribute(self, attribute):
+        key, where = attribute.key, attribute.name_pos
+        typ, value = self.visit(attribute.value)
         if key not in EXERCISE_ATTRIBUTES:
             hint = did_you_mean(key, EXERCISE_ATTRIBUTES)
-            self.err(key, f"unknown attribute '{key}'{hint}")
+            self.err(where, f"unknown attribute '{key}'{hint}")
             return
         if typ not in ("string", ERR):
-            self.err(key, f"attribute '{key}' must be a string")
+            self.err(where, f"attribute '{key}' must be a string")
             return
 
         allowed = EXERCISE_ATTRIBUTES[key]
         # value is None when the text comes from a variable; then we can't tell
         if allowed is not None and value is not None and value not in allowed:
             hint = did_you_mean(value, allowed)
-            self.err(key, f"'{value}' is not a valid {key}{hint}")
+            self.err(where, f"'{value}' is not a valid {key}{hint}")
 
     # --- routine / week / day / session ---
 
-    def routine_decl(self, tree):
+    def Routine(self, routine):
         self.expected_week = 1
-        return sum(self.visit(week) for week in tree.children[1:])
+        return sum(self.visit(week) for week in routine.weeks)
 
-    def week(self, tree):
-        number = int(tree.children[0])
-        if number != self.expected_week:
-            self.err(tree.children[0],
-                     f"week {number} out of sequence (expected {self.expected_week})")
-        self.expected_week = number + 1
-        self.current_week = number
+    def Week(self, week):
+        if week.number != self.expected_week:
+            self.err(week.name_pos,
+                     f"week {week.number} out of sequence (expected {self.expected_week})")
+        self.expected_week = week.number + 1
+        self.current_week = week.number
         self.days_seen = set()
 
         self.env.push()
-        volume = sum(self.visit(day) for day in tree.children[1:])
+        volume = sum(self.visit(day) for day in week.days)
         self.env.pop()
         return volume
 
-    def day(self, tree):
-        day_token, *sessions = tree.children
-        day = str(day_token)
-        if day in self.days_seen:
-            self.err(day_token, f"duplicate day {day} in week {self.current_week}")
-        self.days_seen.add(day)
-        self.current_day = day
+    def Day(self, day):
+        if day.name in self.days_seen:
+            self.err(day.name_pos, f"duplicate day {day.name} in week {self.current_week}")
+        self.days_seen.add(day.name)
+        self.current_day = day.name
         self.session_names = set()      # session names only have to be unique within a day
-        return sum(self.visit(session) for session in sessions)
+        return sum(self.visit(session) for session in day.sessions)
 
-    def session(self, tree):
-        name_token, block = tree.children
-        name = str(name_token).strip('"')
-        if name in self.session_names:
-            self.err(name_token, f"duplicate session {name_token} on {self.current_day}")
-        self.session_names.add(name)
+    def Session(self, session):
+        if session.name in self.session_names:
+            self.err(session.name_pos, f'duplicate session "{session.name}" on {self.current_day}')
+        self.session_names.add(session.name)
 
-        volume = self.visit(block)
-        self.sessions[(self.current_week, self.current_day, name)] = volume
+        volume = self.visit(session.body)
+        self.sessions[(self.current_week, self.current_day, session.name)] = volume
         return volume
 
     # --- statements ---
 
-    def block(self, tree):
+    def Block(self, block):
         self.env.push()
-        volume = sum(self.visit(stmt) or 0 for stmt in tree.children)
+        volume = sum(self.visit(stmt) or 0 for stmt in block.stmts)
         self.env.pop()
         return volume
 
-    def assign(self, tree):
-        name, expr = tree.children
-        expr_type, _ = self.visit(expr)
-        entry = self.env.lookup(name)
+    def Assign(self, assign):
+        expr_type, _ = self.visit(assign.value)
+        entry = self.env.lookup(assign.name)
         if entry is None:
-            self.err(name, f"'{name}' is not declared")
-        elif entry.kind != "var":
-            self.err(name, f"'{name}' is a {entry.kind} and cannot be assigned")
-        elif not compat(entry.type, expr_type):
-            self.err(name, f"cannot assign {expr_type} to {entry.type} '{name}'")
+            self.err(assign.name_pos, f"'{assign.name}' is not declared")
+            return 0
+        if entry.kind != "var":
+            self.err(assign.name_pos, f"'{assign.name}' is a {entry.kind} and cannot be assigned")
+            return 0
+        assign.decl = entry.decl
+        if not compat(entry.type, expr_type):
+            self.err(assign.name_pos, f"cannot assign {expr_type} to {entry.type} '{assign.name}'")
         return 0
 
-    def perform(self, tree):
-        name, sets_expr, reps_expr, *options = tree.children
-        entry = self.env.lookup(name)
+    def Perform(self, perform):
+        entry = self.env.lookup(perform.exercise)
         if entry is None or entry.kind != "exercise":
-            self.err(name, f"'{name}' is not a declared exercise")
+            self.err(perform.name_pos, f"'{perform.exercise}' is not a declared exercise")
+        else:
+            perform.decl = entry.decl
 
-        sets_type, sets = self.visit(sets_expr)
-        reps_type, reps = self.visit(reps_expr)
+        sets_type, sets = self.visit(perform.sets)
+        reps_type, reps = self.visit(perform.reps)
         if sets_type not in ("int", ERR) or reps_type not in ("int", ERR):
-            self.err(name, "sets and reps must be integers")
+            self.err(perform.name_pos, "sets and reps must be integers")
 
         load = 1                        # no load = bodyweight, counts as 1
+        if perform.load is not None:
+            load = self.quantity(perform.load, MASS_UNITS, "mass", "load")
         rpe = None
-        for option in options:
-            if option.data == "load":
-                load = self.quantity(option, MASS_UNITS, "mass")
-            else:
-                rpe_type, rpe = self.visit(option.children[0])
-                self.expect_numeric(option, rpe_type, "rpe")
+        if perform.rpe is not None:
+            rpe_type, rpe = self.visit(perform.rpe)
+            self.expect_numeric(perform.rpe.pos, rpe_type, "rpe")
+            if rpe_type not in NUMERIC:
+                rpe = None              # `rpe "hard"`: already reported, no range to check
 
         if rpe is not None and not 1 <= rpe <= 10:
-            self.err(name, f"rpe {rpe} out of range [1, 10]")
+            self.err(perform.name_pos, f"rpe {rpe} out of range [1, 10]")
 
         if sets is None or reps is None or load is None:
             return 0                    # depends on something we only know at run time
         return sets * reps * load
 
-    def rest(self, tree):
-        self.quantity(tree, TIME_UNITS, "time")
+    def Rest(self, rest):
+        self.quantity(rest.time, TIME_UNITS, "time", "rest")
         return 0
 
-    def if_stmt(self, tree):
-        cond_type, _ = self.visit(tree.children[0])
+    def If(self, stmt):
+        cond_type, _ = self.visit(stmt.cond)
         if cond_type not in ("bool", ERR):
-            self.err(tree, "condition must be boolean")
-        branches = [self.visit(block) for block in tree.children[1:]]
+            self.err(stmt.pos, "condition must be boolean")
+        then = self.visit(stmt.then)
+        if stmt.otherwise is None:
+            return 0                    # with no else, nothing is guaranteed
         # we don't know which branch runs, so only the smaller one is guaranteed
-        # (and with no else, nothing is)
-        if len(branches) == 2:
-            return min(branches)
-        return 0
+        return min(then, self.visit(stmt.otherwise))
 
-    def repeat(self, tree):
-        count_type, count = self.visit(tree.children[0])
+    def loop(self, loop, count_expr):
+        count_type, count = self.visit(count_expr)
         if count_type not in ("int", ERR):
-            self.err(tree, "repetition count must be an integer")
-        volume = self.visit(tree.children[1])
+            self.err(loop.pos, "repetition count must be an integer")
+        volume = self.visit(loop.body)
         if count_type == "int" and count is not None:
             return count * volume
         return 0
 
-    circuit = repeat                    # same rules as repeat
+    def Repeat(self, loop):
+        return self.loop(loop, loop.count)
 
-    # --- expressions ---
+    def Circuit(self, loop):
+        return self.loop(loop, loop.rounds)     # same rules as repeat
 
-    def int_lit(self, tree):
-        return "int", int(tree.children[0])
+    # --- expressions: each returns (type, constant value or None) ---
 
-    def float_lit(self, tree):
-        return "float", float(tree.children[0])
+    @staticmethod
+    def typed(expr, typ, value):
+        expr.type = typ
+        return typ, value
 
-    def str_lit(self, tree):
-        return "string", str(tree.children[0])[1:-1]     # without the quotes
+    def IntLit(self, lit):
+        return self.typed(lit, "int", lit.value)
 
-    def true(self, tree):
-        return "bool", None
+    def FloatLit(self, lit):
+        return self.typed(lit, "float", lit.value)
 
-    false = true
+    def StrLit(self, lit):
+        return self.typed(lit, "string", lit.value)
 
-    def var(self, tree):
-        name = tree.children[0]
-        entry = self.env.lookup(name)
+    def BoolLit(self, lit):
+        return self.typed(lit, "bool", None)
+
+    def Name(self, name):
+        entry = self.env.lookup(name.name)
         if entry is None:
-            self.err(name, f"'{name}' is not declared")
-            return ERR, None
+            self.err(name.pos, f"'{name.name}' is not declared")
+            return self.typed(name, ERR, None)
         if entry.kind == "exercise":
-            self.err(name, f"exercise '{name}' used as a value")
-            return ERR, None
-        if entry.kind == "const":
-            return entry.type, entry.cv
-        return entry.type, None
+            self.err(name.pos, f"exercise '{name.name}' used as a value")
+            return self.typed(name, ERR, None)
+        name.decl = entry.decl
+        return self.typed(name, entry.type, entry.cv if entry.kind == "const" else None)
 
-    def _arithmetic(self, tree):
-        """Check both sides of + - * /.
-        Returns (result type, left value, right value)."""
-        left, _operator, right = tree.children
-        left_type, left_value = self.visit(left)
-        right_type, right_value = self.visit(right)
-        result_type = arith(left_type, right_type)
-        if result_type == ERR and ERR not in (left_type, right_type):
-            self.err(tree, f"operator needs numeric operands, got {left_type} and {right_type}")
-        return result_type, left_value, right_value
+    def Binary(self, expr):
+        if expr.op in ("and", "or"):
+            return self.logic(expr, [expr.left, expr.right])
+        if expr.op in ("==", "!=", "<", "<=", ">", ">="):
+            return self.compare(expr)
 
-    def plus(self, tree):
-        typ, a, b = self._arithmetic(tree)
-        return typ, (a + b if known(typ, a, b) else None)
+        left_type, a = self.visit(expr.left)
+        right_type, b = self.visit(expr.right)
+        typ = arith(left_type, right_type)
+        if typ == ERR and ERR not in (left_type, right_type):
+            self.err(expr.pos, f"operator needs numeric operands, got {left_type} and {right_type}")
+        if expr.op == "/":
+            if b == 0:
+                self.err(expr.pos, "division by zero")
+            if not known(typ, a, b) or b == 0:
+                return self.typed(expr, typ, None)
+            return self.typed(expr, typ, a // b if typ == "int" else a / b)
+        value = ARITHMETIC[expr.op](a, b) if known(typ, a, b) else None
+        return self.typed(expr, typ, value)
 
-    def minus(self, tree):
-        typ, a, b = self._arithmetic(tree)
-        return typ, (a - b if known(typ, a, b) else None)
-
-    def times(self, tree):
-        typ, a, b = self._arithmetic(tree)
-        return typ, (a * b if known(typ, a, b) else None)
-
-    def divide(self, tree):
-        typ, a, b = self._arithmetic(tree)
-        if b == 0:
-            self.err(tree, "division by zero")
-        if not known(typ, a, b) or b == 0:
-            return typ, None
-        if typ == "int":
-            return typ, a // b
-        return typ, a / b
-
-    def neg(self, tree):
-        typ, value = self.visit(tree.children[1])      # children[0] is the "-" token
-        if typ not in NUMERIC and typ != ERR:
-            self.err(tree, "unary minus needs a numeric operand")
-            return ERR, None
-        if value is None:
-            return typ, None
-        return typ, -value
-
-    def rel(self, tree):
-        left, op, right = tree.children
-        left_type, _ = self.visit(left)
-        right_type, _ = self.visit(right)
+    def compare(self, expr):
+        left_type, _ = self.visit(expr.left)
+        right_type, _ = self.visit(expr.right)
         if left_type in NUMERIC and right_type in NUMERIC:
             ok = True
         else:
             # == and != also work on two values of the same type
-            ok = op in ("==", "!=") and left_type == right_type
+            ok = expr.op in ("==", "!=") and left_type == right_type
         if not ok:
             if ERR not in (left_type, right_type):
-                self.err(tree, f"cannot compare {left_type} with {right_type}")
-            return ERR, None
-        return "bool", None
+                self.err(expr.pos, f"cannot compare {left_type} with {right_type}")
+            return self.typed(expr, ERR, None)
+        return self.typed(expr, "bool", None)
 
-    def _logic(self, tree):
-        types = [self.visit(child)[0] for child in tree.children]
+    def logic(self, expr, operands):
+        types = [self.visit(operand)[0] for operand in operands]
         if any(typ not in ("bool", ERR) for typ in types):
-            self.err(tree, "logical operators need boolean operands")
-            return ERR, None
-        return "bool", None
+            self.err(expr.pos, "logical operators need boolean operands")
+            return self.typed(expr, ERR, None)
+        return self.typed(expr, "bool", None)
 
-    or_ = and_ = not_ = _logic
+    def Unary(self, expr):
+        if expr.op == "not":
+            return self.logic(expr, [expr.operand])
+        typ, value = self.visit(expr.operand)
+        if typ not in NUMERIC and typ != ERR:
+            self.err(expr.pos, "unary minus needs a numeric operand")
+            return self.typed(expr, ERR, None)
+        return self.typed(expr, typ, None if value is None else -value)
+
+
+def as_ast(tree):
+    """Take either the AST or the Lark tree (and make the AST from it)."""
+    return ast.to_ast(tree) if isinstance(tree, Tree) else tree
+
+
+def check_program(program):
+    """Check an AST and fill it in. Returns the Checker: errors, places,
+    sessions (guaranteed volume of each) and total."""
+    checker = Checker()
+    checker.visit(program)
+    return checker
 
 
 def check_tree(tree):
     """Returns (errors, total guaranteed volume, volume per session)."""
-    checker = Checker()
-    total = checker.visit(tree)
-    return checker.errors, total, checker.sessions
+    checker = check_program(as_ast(tree))
+    return checker.errors, checker.total, checker.sessions
 
 
 def check_with_places(tree):
-    """[(error message without the "line N: ", Token or Meta it's about)]"""
-    checker = Checker()
-    checker.visit(tree)
+    """[(error message without the "line N: ", Pos it's about)]"""
+    checker = check_program(as_ast(tree))
     return [(error.split(": ", 1)[1], where) for error, where in zip(checker.errors, checker.places)]
 
 
