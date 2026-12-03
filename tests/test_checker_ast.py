@@ -1,6 +1,6 @@
 """What the checker writes into the AST: types and declarations."""
-from liftplan.language import ast
-from liftplan.language.checker import check, check_program
+from liftplan import ast
+from liftplan.checker import check, check_program
 
 
 def checked(src):

@@ -16,11 +16,11 @@ import sys
 
 from lark.exceptions import UnexpectedCharacters, UnexpectedInput, UnexpectedToken
 
-from .analysis.dead_code import dead_code_found
-from .analysis.volume_range import volume_ranges
-from .language import ast
-from .language.checker import check_with_places
-from .language.parser import parser
+from ..analysis.dead_code import dead_code_found
+from ..analysis.volume_range import volume_ranges
+from .. import ast
+from ..checker import check_with_places
+from ..parser import parser
 
 
 class Source:

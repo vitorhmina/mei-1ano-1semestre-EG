@@ -24,8 +24,8 @@ from dataclasses import dataclass, field
 from itertools import count, groupby
 from pathlib import Path
 
-from ..language import ast
-from ..language.checker import elaborate
+from .. import ast
+from ..checker import elaborate
 
 # statements that never change the flow; they're grouped into blocks
 SIMPLE = (ast.VarDecl, ast.Assign, ast.Perform, ast.Rest)
@@ -360,4 +360,5 @@ def write_graph(dot_text, path):
     command = [dot, f"-T{fmt}", "-o", str(path)]
     if fmt in ("png", "jpg", "jpeg", "bmp"):
         command.insert(2, "-Gdpi=150")      # the default 72 dpi looks blurry
-    subprocess.run(command, input=dot_text, text=True, check=True)
+    # Graphviz reads UTF-8; without this Windows would send cp1252
+    subprocess.run(command, input=dot_text, encoding="utf-8", check=True)

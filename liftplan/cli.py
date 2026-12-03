@@ -22,9 +22,9 @@ from .analysis.dead_code import dead_code
 from .analysis.volume_range import BUILTINS, report_table, volume_ranges
 from .calendar_export.ics import first_monday, from_ics, to_ics
 from .flow_graph.control_flow import build_control_flow_graph, metrics_table, to_dot, write_graph
-from .language.ast import to_ast
-from .language.checker import check_program
-from .language.parser import parser
+from .ast import to_ast
+from .checker import check_program
+from .parser import parser
 
 
 class Failed(Exception):
@@ -145,7 +145,7 @@ def cmd_from_ics(args):
 def read_ast(path):
     """The AST of a file. Only the syntax has to be right: the AST of a
     program with semantic errors can still be printed or drawn."""
-    from .language.ast import parse
+    from .ast import parse
     try:
         with open(path, encoding="utf-8") as f:
             source = f.read()
@@ -160,7 +160,7 @@ def read_ast(path):
 
 
 def cmd_format(args):
-    from .language.ast import pretty
+    from .ast import pretty
     text = pretty(read_ast(args.file))
     if args.output:
         with open(args.output, "w", encoding="utf-8") as f:
@@ -171,8 +171,8 @@ def cmd_format(args):
 
 
 def cmd_ast(args):
-    from .language.ast_graph import find_session, to_dot
-    from .language.checker import check_program
+    from .ast_graph import find_session, to_dot
+    from .checker import check_program
     program = read_ast(args.file)
     check_program(program)          # fills in the types drawn on the expressions
     root = program
