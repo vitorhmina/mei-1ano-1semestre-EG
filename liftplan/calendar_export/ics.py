@@ -16,8 +16,8 @@ import re
 from collections import namedtuple
 from datetime import datetime, timedelta, timezone
 
-from ..language import ast
-from ..language.checker import elaborate
+from .. import ast
+from ..checker import elaborate
 from .training_sheet import TrainingSheet, thousands, words
 
 PRODID = "-//LiftPlan//LiftPlan export//EN"

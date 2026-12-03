@@ -117,7 +117,7 @@ python -m liftplan ast examples/leg_day.lp --session "Leg Day" -o out/leg_day_as
 Extensão para o VS Code, com realce de sintaxe, erros e avisos enquanto se escreve, a estrutura do programa e o volume de cada sessão (Secção 9.1). Requer Node.js:
 
 ```bash
-cd liftplan/language/vscode-extension
+cd liftplan/editor/vscode-extension
 npm install
 npm run compile
 ```
@@ -130,15 +130,15 @@ Testes: `python -m pytest`
 
 ```text
 liftplan/                   pacote Python
+  grammar.lark              gramática (Lark, LALR)
+  parser.py                 analisador sintático gerado pelo Lark a partir da gramática
+  ast.py                    árvore de sintaxe abstrata (AST): construída da árvore do Lark e escrita de volta como código
+  ast_graph.py              desenho da AST (DOT)
+  checker.py                análise semântica (gramática de atributos) e volume garantido
   cli.py                    linha de comandos (`python -m liftplan`)
-  editor.py                 o que a extensão do VS Code pede: erros, avisos, estrutura e volumes em JSON
-  language/                 a linguagem (Parte I)
-    grammar.lark            gramática (Lark, LALR)
-    parser.py               analisador sintático gerado pelo Lark a partir da gramática
-    ast.py                  árvore de sintaxe abstrata (AST): construída da árvore do Lark e escrita de volta como código
-    ast_graph.py            desenho da AST (DOT)
-    checker.py              análise semântica (gramática de atributos) e volume garantido
-    vscode-extension/       extensão para o VS Code (TypeScript e gramática TextMate)
+  editor/                   integração com o VS Code
+    __init__.py             o que a extensão pede: erros, avisos, estrutura e volumes em JSON
+    vscode-extension/       a extensão (TypeScript e gramática TextMate)
   flow_graph/               grafos do programa (representação intermédia)
     control_flow.py         grafo de fluxo de controlo (CFG): ordem de execução, métricas e DOT
   analysis/                 análises estáticas
@@ -678,7 +678,7 @@ Exemplo, com `const a : int = 2; var b : float = a * 1.5;` num bloco:
 
 ## 3.4 Volume garantido
 
-O `vol` calcula o volume de treino. O volume de um `do` é `sets * reps * load`, com a carga em kg (`lb` é convertido, 1 lb = 0.45359237 kg; sem `load`, usa-se 1). Conta só o que se sabe antes de executar, por isso é um **mínimo garantido**: valores que dependem de variáveis ou de `last_rpe` não entram. As suas equações estão aqui e em `liftplan/language/checker.py`, mas não em `docs/attribute_grammar.lark`.
+O `vol` calcula o volume de treino. O volume de um `do` é `sets * reps * load`, com a carga em kg (`lb` é convertido, 1 lb = 0.45359237 kg; sem `load`, usa-se 1). Conta só o que se sabe antes de executar, por isso é um **mínimo garantido**: valores que dependem de variáveis ou de `last_rpe` não entram. As suas equações estão aqui e em `liftplan/checker.py`, mas não em `docs/attribute_grammar.lark`.
 
 ```text
 perform.vol  = expr[1].cv * expr[2].cv * loadopt.cv
@@ -696,7 +696,7 @@ Sessões, dias, semanas e o programa somam os volumes das suas partes.
 
 ## 3.5 Implementação
 
-A gramática de atributos foi implementada em Python (`liftplan/language/checker.py`). Na Parte II, a verificação passou a percorrer a árvore de sintaxe abstrata (AST, `liftplan/language/ast.py`) em vez da árvore do Lark, uma vez, com uma função por tipo de nó:
+A gramática de atributos foi implementada em Python (`liftplan/checker.py`). Na Parte II, a verificação passou a percorrer a árvore de sintaxe abstrata (AST, `liftplan/ast.py`) em vez da árvore do Lark, uma vez, com uma função por tipo de nó:
 
 - O ambiente é uma pilha: `push` ao entrar num bloco, `pop` ao sair.
 - `type` e `cv` são o resultado da função de cada expressão, e `vol` o das instruções.
@@ -862,9 +862,9 @@ flowchart LR
 
 *Figura 1: Da fonte às ferramentas.*
 
-- **Parser** (`liftplan/language/parser.py`): o Lark gera um analisador LALR(1) a partir da gramática (Capítulo 2). A árvore que devolve só é usada para construir a AST.
-- **AST** (`liftplan/language/ast.py`): construída pela classe `ToAst`, um `Transformer` do Lark (Secção 6.2).
-- **Verificação semântica** (`liftplan/language/checker.py`): percorre a AST, assinala os erros (Capítulo 3) e completa-a com os tipos e as declarações (Secção 3.5).
+- **Parser** (`liftplan/parser.py`): o Lark gera um analisador LALR(1) a partir da gramática (Capítulo 2). A árvore que devolve só é usada para construir a AST.
+- **AST** (`liftplan/ast.py`): construída pela classe `ToAst`, um `Transformer` do Lark (Secção 6.2).
+- **Verificação semântica** (`liftplan/checker.py`): percorre a AST, assinala os erros (Capítulo 3) e completa-a com os tipos e as declarações (Secção 3.5).
 - **CFG** (`liftplan/flow_graph/control_flow.py`): construído a partir da AST verificada (Secção 6.3). As duas análises estáticas correm sobre ele (Capítulo 7).
 - **Ferramentas**: a ficha de treino e a exportação para calendário (Capítulo 8) e o `format` partem da AST; a linha de comandos e a extensão do VS Code (Capítulo 9) mostram os resultados.
 
@@ -1097,7 +1097,7 @@ A ficha de treino tem testes próprios (o texto exato das sessões das Listagens
 
 ## 9.1 Extensão para o VS Code
 
-**Propósito.** A linha de comandos só mostra os erros depois de se gravar e correr o ficheiro. Num editor, quem escreve o plano vê logo o que está mal, onde está, e quanto volume cada sessão vai ter. A extensão (`liftplan/language/vscode-extension/`) dá ao VS Code:
+**Propósito.** A linha de comandos só mostra os erros depois de se gravar e correr o ficheiro. Num editor, quem escreve o plano vê logo o que está mal, onde está, e quanto volume cada sessão vai ter. A extensão (`liftplan/editor/vscode-extension/`) dá ao VS Code:
 
 - **realce de sintaxe** das palavras reservadas, tipos, dias, unidades, texto e comentários;
 - **erros e avisos enquanto se escreve**: erros de sintaxe, erros semânticos (Tabela 5) e o código morto (Secção 7.2), sublinhados no sítio certo e listados no painel *Problems*. O código morto aparece como aviso e esbatido;
@@ -1107,7 +1107,7 @@ A ficha de treino tem testes próprios (o texto exato das sessões das Listagens
 **Abordagem.** A extensão parte do modelo dado nas aulas, sem *Language Server*, e tem duas partes:
 
 - **Realce** (`syntaxes/liftplan.tmLanguage.json`): uma gramática TextMate, que o VS Code aplica sozinho. É só lexical: reconhece palavras e padrões, sem saber se o programa é válido.
-- **Análise** (`src/extension.ts`): quando o ficheiro muda, a extensão espera que se pare de escrever (300 ms), envia o texto a `python -m liftplan editor` e mostra o JSON que recebe. Esse comando (`liftplan/editor.py`) usa o mesmo parser, a mesma verificação semântica e as mesmas análises da linha de comandos, por isso o editor e o CLI dão sempre os mesmos resultados. A extensão não analisa nada sozinha.
+- **Análise** (`src/extension.ts`): quando o ficheiro muda, a extensão espera que se pare de escrever (300 ms), envia o texto a `python -m liftplan editor` e mostra o JSON que recebe. Esse comando (`liftplan/editor/__init__.py`) usa o mesmo parser, a mesma verificação semântica e as mesmas análises da linha de comandos, por isso o editor e o CLI dão sempre os mesmos resultados. A extensão não analisa nada sozinha.
 
 Para o editor sublinhar o sítio exato do erro, não basta a linha. A verificação semântica passou a guardar, para cada erro, o nó ou *token* onde ele está (linha e coluna de início e de fim), e a análise de código morto devolve o `if` ou o ciclo a que cada aviso se refere. Um erro sobre uma construção que ocupa várias linhas (um `if`, uma sessão) fica sublinhado só na primeira. Nos erros de sintaxe, a mensagem diz o que se esperava naquele ponto (`unexpected '}'; expected ';', 'load', 'rpe'`). Se o programa tem erros, as análises não correm, porque partem de um programa válido; a estrutura continua a aparecer.
 

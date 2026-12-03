@@ -30,7 +30,7 @@ set to "anything" (widening).
 import math
 from collections import deque
 
-from ..language import ast
+from .. import ast
 from .volume_range import BUILTINS, LIMIT, TOP, ZERO, Interval, VolumeAnalysis, coerce, join, loop_count
 
 

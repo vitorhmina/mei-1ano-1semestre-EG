@@ -17,8 +17,8 @@ import math
 import re
 
 from ..analysis.volume_range import Interval, VolumeAnalysis, join, loop_count
-from ..language import ast
-from ..language.checker import elaborate
+from .. import ast
+from ..checker import elaborate
 
 INDENT = "   "
 

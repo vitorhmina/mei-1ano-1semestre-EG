@@ -22,8 +22,8 @@ than the true range, because each variable is tracked on its own.
 import math
 from dataclasses import dataclass
 
-from ..language import ast
-from ..language.checker import MASS_UNITS, elaborate
+from .. import ast
+from ..checker import MASS_UNITS, elaborate
 
 INF = math.inf
 

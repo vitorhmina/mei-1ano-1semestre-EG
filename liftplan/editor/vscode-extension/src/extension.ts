@@ -3,7 +3,7 @@ import { spawn } from "node:child_process";
 import * as path from "node:path";
 import { setTimeout, clearTimeout } from "node:timers";
 
-// What `python -m liftplan editor` sends back (liftplan/editor.py).
+// What `python -m liftplan editor` sends back (liftplan/editor/__init__.py).
 // Positions are 1-based like Lark's, so we take 1 off for VS Code.
 interface Span {
   line: number;
@@ -123,7 +123,7 @@ function analyse(document: vscode.TextDocument, context: vscode.ExtensionContext
   return result;
 }
 
-// The extension lives in liftplan/language/vscode-extension, so the repository
+// The extension lives in liftplan/editor/vscode-extension, so the repository
 // root (where `python -m liftplan` works) is three folders up.
 function runPython(text: string, context: vscode.ExtensionContext): Promise<string> {
   const python = vscode.workspace.getConfiguration("liftplan").get<string>("pythonPath", "python");

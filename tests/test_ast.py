@@ -1,11 +1,11 @@
-"""The AST (liftplan/language/ast.py): building it from the Lark tree and
+"""The AST (liftplan/ast.py): building it from the Lark tree and
 printing it back as source."""
 import random
 from pathlib import Path
 
 import pytest
 
-from liftplan.language.ast import (Assign, Binary, BoolLit, Circuit, Exercise, FloatLit, If,
+from liftplan.ast import (Assign, Binary, BoolLit, Circuit, Exercise, FloatLit, If,
                                    IntLit, Name, Perform, Program, Quantity, Repeat, Rest,
                                    Routine, StrLit, Unary, VarDecl, expression, parse, pretty)
 
@@ -153,7 +153,7 @@ def test_the_format_command(tmp_path):
 
 
 def test_the_ast_drawing():
-    from liftplan.language.ast_graph import find_session, to_dot
+    from liftplan.ast_graph import find_session, to_dot
     program = parse((EXAMPLES / "leg_day.lp").read_text(encoding="utf-8"))
     dot = to_dot(find_session(program, "Leg Day"))
     assert dot.startswith("digraph AST {")

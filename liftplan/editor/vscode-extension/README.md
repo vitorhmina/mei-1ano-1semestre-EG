@@ -7,14 +7,14 @@ Editor support for LiftPlan (`.lp`) files:
 - **Outline**: program > routines > weeks > days > sessions, plus the global variables and exercises.
 - **Volume above each session**: the volume range from the static analysis, e.g. `Volume: 1800 to 5060 kg`.
 
-The extension does no analysis of its own. It sends the open file to `python -m liftplan editor` (in [`liftplan/editor.py`](../../editor.py)) and shows the JSON it gets back, so the editor always agrees with the command line. There's no language server: one Python process per change, 300 ms after you stop typing.
+The extension does no analysis of its own. It sends the open file to `python -m liftplan editor` (in [`liftplan/editor/__init__.py`](../__init__.py)) and shows the JSON it gets back, so the editor always agrees with the command line. There's no language server: one Python process per change, 300 ms after you stop typing.
 
 ## Run it
 
 Needs Node.js, VS Code, and Python with Lark (`pip install lark`).
 
 ```bash
-cd liftplan/language/vscode-extension
+cd liftplan/editor/vscode-extension
 npm install
 npm run compile
 ```

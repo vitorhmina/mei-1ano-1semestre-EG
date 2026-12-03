@@ -24,8 +24,8 @@ from dataclasses import dataclass, field
 from itertools import count, groupby
 from pathlib import Path
 
-from ..language import ast
-from ..language.checker import elaborate
+from .. import ast
+from ..checker import elaborate
 
 # statements that never change the flow; they're grouped into blocks
 SIMPLE = (ast.VarDecl, ast.Assign, ast.Perform, ast.Rest)
