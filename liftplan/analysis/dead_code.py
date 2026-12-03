@@ -17,31 +17,31 @@ from ..flow_graph.control_flow import build_control_flow_graph
 from .dataflow import GraphRun
 
 
-def dead_code(tree, source=""):
+def dead_code(program):
     """Warnings for the code that can never run, as "line N: warning: ..."."""
-    found = [(where.meta.line, what) for where, what in dead_code_found(tree, source)]
+    found = [(where.pos.line, what) for where, what in dead_code_found(program)]
     return [f"line {line}: warning: {what}" for line, what in sorted(found)]
 
 
-def dead_code_found(tree, source=""):
-    """[(if or loop node of the tree, what's wrong)], for the editor, which
-    needs the whole position and not only the line."""
-    graph = build_control_flow_graph(source, tree)
-    run = GraphRun(graph, tree).run()
+def dead_code_found(program):
+    """[(the If, Repeat or Circuit of the AST, what's wrong)], for the editor,
+    which needs the whole position and not only the line."""
+    graph = build_control_flow_graph(program)
+    run = GraphRun(graph).run()
     found = []
     for node in graph.nodes.values():
         if node.id not in run.reached:
             continue                    # inside something that's already dead
         if node.kind == "branch":
-            has_else = len(node.tree.children) == 3
+            has_else = node.stmt.otherwise is not None
             true_taken = (node.id, "true") in run.taken
             false_taken = (node.id, "false") in run.taken
             if not true_taken and has_else:
-                found.append((node.tree, "the condition is always false, so only the else part runs"))
+                found.append((node.stmt, "the condition is always false, so only the else part runs"))
             elif not true_taken:
-                found.append((node.tree, "the condition is always false, so this if never runs"))
+                found.append((node.stmt, "the condition is always false, so this if never runs"))
             elif not false_taken and has_else:
-                found.append((node.tree, "the condition is always true, so the else part never runs"))
+                found.append((node.stmt, "the condition is always true, so the else part never runs"))
         elif node.kind == "loop" and (node.id, "body") not in run.taken:
-            found.append((node.tree, f"this {node.tree.data} runs 0 times, so its body never runs"))
+            found.append((node.stmt, f"this {type(node.stmt).__name__.lower()} runs 0 times, so its body never runs"))
     return found

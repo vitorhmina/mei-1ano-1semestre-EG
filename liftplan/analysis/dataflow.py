@@ -30,7 +30,8 @@ set to "anything" (widening).
 import math
 from collections import deque
 
-from .volume_range import BUILTINS, LIMIT, TOP, ZERO, Interval, VolumeAnalysis, coerce, join
+from ..language import ast
+from .volume_range import BUILTINS, LIMIT, TOP, ZERO, Interval, VolumeAnalysis, coerce, join, loop_count
 
 
 class State:
@@ -54,50 +55,18 @@ class State:
         return self.values == other.values and self.volume == other.volume
 
 
-def resolve_names(tree):
-    """Which declaration each name refers to, with the checker's scope rules
-    (a session's own `w` hides a global `w`). Returns {id(var or assign
-    node): declaration}. Builtins (last_rpe, fatigue) aren't in it."""
-    found = {}
-    scopes = [{}]
-
-    def lookup(name):
-        for scope in reversed(scopes):
-            if name in scope:
-                return scope[name]
-        return None
-
-    def visit(node):
-        if not hasattr(node, "data"):
-            return                              # a token
-        if node.data == "block":
-            scopes.append({})
-            for child in node.children:
-                visit(child)
-            scopes.pop()
-        elif node.data in ("var_decl", "const_decl"):
-            name, _type, expr = node.children
-            visit(expr)                         # `var x = x` reads the old x
-            scopes[-1][str(name)] = node
-        elif node.data == "assign":
-            visit(node.children[1])
-            found[id(node)] = lookup(str(node.children[0]))
-        elif node.data == "var":
-            decl = lookup(str(node.children[0]))
-            if decl is not None:
-                found[id(node)] = decl
-        else:
-            for child in node.children:
-                visit(child)
-
-    visit(tree)
-    return found
+def key(decl):
+    """Where a variable's value is kept in a State: by its declaration, so a
+    session's own `w` and a global `w` are different variables. The builtins
+    are kept by name."""
+    return decl.name if isinstance(decl, ast.Builtin) else id(decl)
 
 
 class GraphRun(VolumeAnalysis):
-    """Runs the analysis over a control-flow graph. We inherit from the tree
+    """Runs the analysis over a control-flow graph. We inherit from the AST
     version only to reuse how it works out expressions and the volume of a
-    `do`; the walking is all done here, on the graph.
+    `do`; the walking is all done here, on the graph. Names are looked up
+    through the declaration the checker linked them to.
 
     After run():
       session_volumes  exit node id -> volume of that session
@@ -106,9 +75,8 @@ class GraphRun(VolumeAnalysis):
       loop_counts      loop node id -> the round counts it was started with
     """
 
-    def __init__(self, graph, tree):
+    def __init__(self, graph):
         self.graph = graph
-        self.names = resolve_names(tree)
         self.edges_from = {node_id: [] for node_id in graph.nodes}
         for edge in graph.edges:
             self.edges_from[edge.src].append(edge)
@@ -167,7 +135,7 @@ class GraphRun(VolumeAnalysis):
             for stmt in node.stmts:
                 self.statement(stmt, state)
         elif node.kind == "branch":
-            truth = self.value(node.tree.children[0], state)
+            truth = self.value(node.stmt.cond, state)
             return [(edge, state.copy(), rounds) for edge in edges
                     if edge.kind == "true" and True in truth
                     or edge.kind == "false" and False in truth]
@@ -176,15 +144,13 @@ class GraphRun(VolumeAnalysis):
         return [(edge, state, rounds) for edge in edges]
 
     def statement(self, stmt, state):
-        if stmt.data in ("var_decl", "const_decl"):
-            _name, typ, expr = stmt.children
-            state.values[id(stmt)] = (str(typ), coerce(str(typ), self.value(expr, state)))
-        elif stmt.data == "assign":
-            key = id(self.names[id(stmt)])
-            typ = state.values[key][0]
-            state.values[key] = (typ, coerce(typ, self.value(stmt.children[1], state)))
-        elif stmt.data == "perform":
-            state.volume = state.volume + VolumeAnalysis.perform(self, stmt, state)
+        if isinstance(stmt, ast.VarDecl):
+            state.values[key(stmt)] = (stmt.type, coerce(stmt.type, self.value(stmt.value, state)))
+        elif isinstance(stmt, ast.Assign):
+            typ = state.values[key(stmt.decl)][0]
+            state.values[key(stmt.decl)] = (typ, coerce(typ, self.value(stmt.value, state)))
+        elif isinstance(stmt, ast.Perform):
+            state.volume = state.volume + VolumeAnalysis.Perform(self, stmt, state)
         # rest: nothing to do
 
     def loop_header(self, node, rounds, state, edges):
@@ -194,7 +160,7 @@ class GraphRun(VolumeAnalysis):
 
         if count is None:
             # first time here: work out how many rounds
-            count = self.value(node.tree.children[0], state)
+            count = self.value(loop_count(node.stmt), state)
             old = self.loop_counts.get(node.id)
             self.loop_counts[node.id] = count if old is None else old.join(count)
             if max(0, count.hi) > LIMIT:
@@ -223,15 +189,12 @@ class GraphRun(VolumeAnalysis):
         return result
 
     def forget_assigned(self, node, state):
-        for assign in node.tree.children[1].find_data("assign"):
-            key = id(self.names[id(assign)])
-            if key in state.values:
-                typ = state.values[key][0]
-                state.values[key] = (typ, TOP[typ])
+        for assign in ast.find_all(node.stmt.body, ast.Assign):
+            if key(assign.decl) in state.values:
+                typ = state.values[key(assign.decl)][0]
+                state.values[key(assign.decl)] = (typ, TOP[typ])
 
     # --- expressions: names are looked up by declaration, not by name ---
 
-    def e_var(self, tree, state):
-        decl = self.names.get(id(tree))
-        key = id(decl) if decl is not None else str(tree.children[0])
-        return state.values[key][1]
+    def e_Name(self, name, state):
+        return state.values[key(name.decl)][1]

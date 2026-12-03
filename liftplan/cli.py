@@ -66,8 +66,8 @@ def cmd_check(args):
 
 def cmd_graph(args):
     source, tree, _ = load(args.file)
-    graph = build_control_flow_graph(source, tree)
-    dot = to_dot(graph, source)
+    graph = build_control_flow_graph(tree)
+    dot = to_dot(graph)
     if args.output:
         write_graph(dot, args.output)
         print(f"Control-flow graph written to {args.output}")

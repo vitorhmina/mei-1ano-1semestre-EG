@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 
 from liftplan import build_control_flow_graph, check, parser, volume_ranges
-from liftplan.analysis.dataflow import GraphRun, resolve_names
+from liftplan.analysis.dataflow import GraphRun
 from liftplan.analysis.volume_range import LIMIT, VolumeAnalysis
 
 EXAMPLES = Path(__file__).resolve().parent.parent / "examples"
@@ -50,22 +50,17 @@ def test_same_volumes_as_the_tree(body):
 
 
 # ---- how it works -----------------------------------------------------------
-def test_each_name_points_to_its_own_declaration():
-    tree = parser.parse(program("var w : float = 10.0; w = w + 1.0;", "var w : float = 60.0;"))
-    names = resolve_names(tree)
-    decls = {str(d.children[2].children[0]): d for d in tree.find_data("var_decl")}
-    outer, inner = decls["60.0"], decls["10.0"]
-    (assign,) = tree.find_data("assign")
-    assert names[id(assign)] is inner
-    (friday,) = tree.find_data("perform")               # Friday's session reads the global w
-    (friday_read,) = friday.find_data("var")
-    assert names[id(friday_read)] is outer
+def test_a_local_variable_hides_the_global_one():
+    # the session's own w is a different variable: the global w (60) is
+    # what friday's session gets, not the local 10 + 1
+    src = program("var w : float = 10.0; w = w + 1.0;", "var w : float = 60.0;")
+    friday = volume_ranges(parser.parse(src)).sessions[1]
+    assert (friday.volume.lo, friday.volume.hi) == (60, 60)
 
 
 def run_on(src):
-    tree = parser.parse(src)
-    graph = build_control_flow_graph(src, tree)
-    return graph, GraphRun(graph, tree).run()
+    graph = build_control_flow_graph(src)
+    return graph, GraphRun(graph).run()
 
 
 def test_an_impossible_condition_cuts_its_edge():

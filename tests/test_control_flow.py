@@ -64,7 +64,7 @@ def test_back_edges_return_to_a_loop_header(name):
 def test_dot_output_has_every_node_and_edge(name):
     src = example(name)
     graph = build_control_flow_graph(src)
-    dot = to_dot(graph, src)
+    dot = to_dot(graph)
     assert dot.startswith("digraph CFG {") and dot.rstrip().endswith("}")
     assert dot.count(" -> ") == len(graph.edges)
     for nid in graph.nodes:
@@ -91,7 +91,7 @@ def frames(dot):
 ])
 def test_dot_frames_nest_routine_week_day_session(name, expected):
     src = example(name)
-    assert frames(to_dot(build_control_flow_graph(src), src)) == expected
+    assert frames(to_dot(build_control_flow_graph(src))) == expected
 
 
 # ---- the control-flow example -------------------------------------------
@@ -112,7 +112,7 @@ def test_global_declarations_run_before_the_first_session():
     (first,) = [e.dst for e in graph.edges if e.src == graph.start]
     block = graph.nodes[first]
     assert block.kind == "block" and block.session is None
-    assert [st.data for st in block.stmts] == ["const_decl"]
+    assert [(type(st).__name__, st.const) for st in block.stmts] == [("VarDecl", True)]
     assert [e.dst for e in graph.succ(first)] == [graph.sessions[0].entry]
 
 
@@ -129,7 +129,7 @@ def test_if_without_else_false_edge_goes_to_next_statement():
     graph = program(("monday", "if (fatigue > 5) { rest 30; } rest 60;"))
     assert ("branch", "block", "false", False) in edges(graph)
     (false_edge,) = [e for e in graph.edges if e.kind == "false"]
-    assert graph.nodes[false_edge.dst].stmts[0].data == "rest"
+    assert type(graph.nodes[false_edge.dst].stmts[0]).__name__ == "Rest"
     assert metrics(graph, graph.sessions[0])[3] == 2
 
 
