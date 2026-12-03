@@ -6,7 +6,9 @@ the day (how hard the sets feel, how tired the athlete is).
 
 The idea is abstract interpretation: we run the program once, in calendar
 order, but with intervals instead of numbers. A number becomes [lo, hi], a
-bool becomes the set of values it can take ({True}, {False} or both).
+bool becomes the set of values it can take ({True}, {False} or both). The
+run itself goes over the control-flow graph (dataflow.py); this module has
+the abstract values and the rules:
 
 - an `if` whose condition we can decide only runs that branch; otherwise we
   run both and join the results
@@ -208,7 +210,11 @@ class VolumeReport:
 
 
 class VolumeAnalysis:
-    """Runs a (checked) program on abstract values.
+    """The same rules, applied by walking the syntax tree instead of the
+    graph. The training sheet uses this one: it rewrites every if and loop
+    as text, so it needs to know which statements make up each branch and
+    each loop body, and the tree gives that directly. The tests check that
+    both give the same volumes.
 
     Statement methods update the Env in place and return the volume they add.
     Expression methods are prefixed with e_ (so `true`, `var`, ... don't
@@ -447,9 +453,19 @@ def compare(op, a, b):
     return BOTH                 # strings aren't tracked, so we can't tell
 
 
-def volume_ranges(tree):
-    """VolumeReport of a parsed program that has passed the checker."""
-    return VolumeAnalysis().run(tree)
+def volume_ranges(tree, source=""):
+    """VolumeReport of a parsed program that has passed the checker,
+    worked out on its control-flow graph (see dataflow.py). The source is
+    only used for the labels of the graph, so it can be left out."""
+    # imported here because dataflow.py builds on this module
+    from ..flow_graph.control_flow import build_control_flow_graph
+    from .dataflow import GraphRun
+
+    graph = build_control_flow_graph(source, tree)
+    run = GraphRun(graph, tree).run()
+    sessions = [SessionVolume(s.routine, s.week, s.day, s.name, run.session_volumes.get(s.exit, ZERO))
+                for s in graph.sessions]
+    return VolumeReport(sessions)
 
 
 def report_table(report):

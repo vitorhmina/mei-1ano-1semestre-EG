@@ -116,6 +116,7 @@ liftplan/                   pacote Python
   flow_graph/               grafos do programa (representação intermédia)
     control_flow.py         grafo de fluxo de controlo (CFG): ordem de execução, métricas e DOT
   analysis/                 análises estáticas
+    dataflow.py             análise de fluxo de dados sobre o CFG, usada pelas duas análises
     volume_range.py         intervalo de volume (interpretação abstrata)
     dead_code.py            código morto: ramos e ciclos que nunca correm
   calendar_export/          transformação: exportação para calendário
@@ -803,7 +804,9 @@ Testes: `tests/test_exercises.py`.
 
 **Propósito.** O volume garantido da Parte I (Secção 3.4) é só um mínimo e é pessimista: uma carga que depende de uma variável conta como 0, e um `if` sem `else` também. Esta análise calcula, para cada sessão, semana e para o programa, um intervalo **[mín, máx]** que contém o volume de *qualquer* execução. Com ele, um treinador sabe quanto trabalho o plano pode pedir no melhor e no pior caso, consoante o `last_rpe` e a `fatigue` do atleta.
 
-**Abordagem.** Interpretação abstrata sobre a árvore, com o domínio dos intervalos (`liftplan/analysis/volume_range.py`). O programa é executado uma vez, pela ordem do calendário (a mesma do CFG: declarações globais, depois as sessões semana a semana, de segunda a domingo), mas com valores abstratos:
+**Abordagem.** Interpretação abstrata com o domínio dos intervalos, feita como uma **análise de fluxo de dados para a frente sobre o CFG**, o grafo de fluxo de controlo que o comando `graph` desenha (`liftplan/analysis/dataflow.py`, com os valores e as regras em `liftplan/analysis/volume_range.py`). O CFG é o ponto de partida: os estados abstratos percorrem as suas arestas, desde o nó `start`, passando pelas sessões pela ordem do calendário (as arestas `calendar`), até ao nó `end`.
+
+Um estado diz o que se sabe num ponto do programa: o valor abstrato de cada variável e o volume feito até ali na sessão.
 
 | Valor | Abstração |
 |---|---|
@@ -811,21 +814,24 @@ Testes: `tests/test_exercises.py`.
 | `bool` | Conjunto dos valores possíveis: `{true}`, `{false}` ou ambos |
 | `string` | Não é seguida |
 
-| Construção | Regra |
+| Nó do CFG | O que faz ao estado |
 |---|---|
-| Expressões | Aritmética de intervalos, por exemplo `[a, b] + [c, d] = [a + c, b + d]`; dividir por um intervalo que contém 0 dá `[-inf, inf]` |
-| `do E sets S reps R load L` | Volume `S * R * L`, com `L` em kg (sem `load`, 1) |
-| `if (c) A else B` | Se `c` é sempre verdadeira (ou falsa), só se analisa o ramo que corre. Se não, analisam-se os dois a partir do mesmo estado e juntam-se os resultados: cada variável fica com a união (o menor intervalo que contém ambos) e o volume também. Sem `else`, o outro ramo vale 0 |
-| `repeat N times` / `circuit rounds N` | `N` conhecido: o corpo é desenrolado `N` vezes, e a carga pode mudar de volta para volta. `N` num intervalo `[a, b]`: junta-se o resultado de `a`, ..., `b` voltas. Acima de 1000 voltas: as variáveis atribuídas no corpo passam a "qualquer valor" (*widening*) |
-| Sessão, semana, programa | Soma dos intervalos das partes. As variáveis globais passam de uma sessão para a seguinte |
+| `block` | Cada instrução, por ordem: `var`/`const` e atribuições mudam o valor da variável; `do E sets S reps R load L` soma `S * R * L` ao volume, com `L` em kg (sem `load`, 1). Nas expressões usa-se aritmética de intervalos, por exemplo `[a, b] + [c, d] = [a + c, b + d]`; dividir por um intervalo que contém 0 dá `[-inf, inf]` |
+| `branch` (`if`) | Calcula a condição. A aresta `true` só é seguida se a condição puder ser verdadeira, e a `false` só se puder ser falsa |
+| `loop` | Na primeira chegada, calcula o número de voltas `N`. A aresta do corpo só é seguida enquanto ainda pode haver mais uma volta, e a de saída a partir do mínimo de voltas |
+| `entry` / `exit` | O volume começa em 0 em cada sessão; à saída, é o volume da sessão |
 
-Como a LiftPlan é estruturada (não há saltos) e todos os ciclos têm contagem, percorrer a árvore assim segue exatamente os caminhos do CFG, com cada ciclo repetido o seu número de vezes.
+O algoritmo é o habitual (*worklist*): cada estado que chega a um nó é propagado pelas arestas que podem ser seguidas, e onde dois caminhos se encontram no mesmo nó os estados são **juntos** (cada variável fica com a união, o menor intervalo que contém ambos, e o volume também). Repete-se até nada mudar.
+
+Há uma particularidade: **os ciclos são seguidos volta a volta**. Se os estados de todas as voltas se juntassem no cabeçalho do ciclo, a carga de um agachamento que sobe 2.5 kg por volta passaria a um intervalo largo logo na segunda volta. Como todos os ciclos da LiftPlan têm contagem, cada estado guarda também em que volta de cada ciclo está: o mesmo nó na volta 1 e na volta 2 são pontos diferentes, e o resultado é tão exato como desenrolar o ciclo. Os caminhos só se juntam onde se encontram de facto: depois de um `if`, ou depois de um ciclo que pode parar após diferentes números de voltas (`N` num intervalo `[a, b]`). Acima de 1000 voltas, o corpo é percorrido uma só vez, com as variáveis que nele mudam a "qualquer valor" (*widening*), e o volume dessa volta é multiplicado por `N`.
+
+O volume de cada semana e do programa é a soma dos intervalos das sessões.
 
 **Pressupostos.** Os valores predefinidos são desconhecidos antes do treino, mas limitados: `last_rpe` em [1, 10] (a escala de RPE) e `fatigue` em [0, 10]. Podem mudar a cada leitura. O programa já passou na verificação semântica (Capítulo 3).
 
 **Resultados.** No programa `MyGymPlan` (`examples/gym_split.lp`), o volume garantido não contava as séries de supino e de agachamento, porque as cargas são variáveis. A análise sabe que na semana 1 `bench_weight` vale 60.0 e `squat_weight` 70.0, por isso essas sessões ficam com um valor exato ("Chest & Triceps": `1500 + 4*8*60.0` = **3420.0**). Depois do `if`, cada carga pode ter subido ou não, e na semana 2 a série vale `4*8*[60.0, 62.5]`: a sessão fica em **[3480.0, 3560.0]**, e a de pernas em `5256 + 4*8*[70.0, 75.0]` = **[7496.0, 7656.0]**. No exemplo `leg_day.lp`, a carga do agachamento muda dentro de um `repeat` consoante o `last_rpe`, e há um `circuit` dentro de um `if` sem `else` (só se faz quando o atleta não está cansado, `tired` falso). O resultado, **[1800.0, 5060.0]**, é exato: o mínimo é o caminho cansado, com a carga a descer (`8 * (80 + 75 + 70)`), e o máximo o caminho normal, com a carga a subir e o circuito (`8 * (100 + 102.5 + 105) + 2600`).
 
-**Evidência.** Além de testes com valores calculados à mão, `tests/test_volume_range.py` corre o mesmo interpretador com valores concretos aleatórios de `last_rpe` e `fatigue` (300 execuções por exemplo, cada uma um só caminho) e verifica que o volume de cada execução fica sempre dentro do intervalo calculado.
+**Evidência.** Além de testes com valores calculados à mão, `tests/test_volume_range.py` executa o programa com valores concretos aleatórios de `last_rpe` e `fatigue` (300 execuções por exemplo, cada uma um só caminho) e verifica que o volume de cada execução fica sempre dentro do intervalo calculado sobre o CFG. A ficha de treino (Secção 7.1) aplica as mesmas regras percorrendo a árvore, porque precisa de saber que instruções formam cada ramo e cada ciclo para os escrever como texto; `tests/test_dataflow.py` verifica que as duas formas dão os mesmos volumes, nos exemplos e em casos com `if`, ciclos encadeados, contagens em intervalo, *widening* e variáveis locais que escondem globais.
 
 **Limitações.**
 
@@ -843,12 +849,12 @@ Como a LiftPlan é estruturada (não há saltos) e todos os ciclos têm contagem
 
 São **avisos**, não erros: o programa continua válido. O comando `dead-code` mostra só estes avisos; `analyze` mostra-os depois da tabela de volumes.
 
-**Abordagem.** Reutiliza a interpretação abstrata da Secção 6.1 (`liftplan/analysis/dead_code.py`), que já calcula os valores possíveis de cada condição e de cada número de voltas. Durante essa execução, guarda-se:
+**Abordagem.** Usa a mesma análise de fluxo de dados sobre o CFG (`liftplan/analysis/dead_code.py`). Como essa análise só segue uma aresta quando ela pode ser tomada, uma aresta que nunca é seguida leva a código que nunca corre:
 
-- para cada `if`, a junção dos valores lógicos que a condição teve em todas as vezes que foi avaliada (em todas as sessões e voltas de ciclo). Se for sempre `{false}`, o ramo `then` nunca corre; se for sempre `{true}` e houver `else`, é o `else` que nunca corre;
-- para cada ciclo, a junção dos intervalos do número de voltas. Se o máximo for 0 ou menos, o corpo nunca corre.
+- num nó `branch`, se a aresta `true` nunca é seguida, o ramo `then` nunca corre; se a aresta `false` nunca é seguida e há `else`, é o `else` que nunca corre;
+- num nó `loop`, se a aresta do corpo nunca é seguida, o corpo nunca corre.
 
-Um `if` sempre verdadeiro sem `else` não é código morto: tudo corre, a condição é só desnecessária. O código dentro de um ramo ou ciclo que nunca corre nem chega a ser analisado, por isso cada caso dá um só aviso.
+Uma aresta conta como seguida se o for em pelo menos uma das vezes que o nó é visitado (em qualquer sessão ou volta de ciclo). Um `if` sempre verdadeiro sem `else` não é código morto: tudo corre, a condição é só desnecessária. Os nós por trás de uma aresta cortada nunca são alcançados, por isso cada caso dá um só aviso, no `if` ou ciclo onde começa.
 
 **Pressupostos.** Os mesmos da Secção 6.1: `last_rpe` em [1, 10], `fatigue` em [0, 10], e um programa sem erros semânticos.
 
