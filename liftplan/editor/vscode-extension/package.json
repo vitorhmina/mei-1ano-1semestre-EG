@@ -1,0 +1,57 @@
+{
+  "name": "liftplan",
+  "displayName": "LiftPlan",
+  "description": "Syntax highlighting, errors, dead code warnings, outline and session volumes for LiftPlan training plans.",
+  "version": "0.1.0",
+  "publisher": "eg-group-06",
+  "engines": {
+    "vscode": "^1.100.0"
+  },
+  "categories": [
+    "Programming Languages"
+  ],
+  "main": "./dist/extension.js",
+  "activationEvents": [
+    "onLanguage:liftplan"
+  ],
+  "scripts": {
+    "compile": "tsc -p ./"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "@types/vscode": "^1.100.0",
+    "typescript": "^5.8.3"
+  },
+  "contributes": {
+    "languages": [
+      {
+        "id": "liftplan",
+        "aliases": ["LiftPlan", "liftplan"],
+        "extensions": [".lp"],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "liftplan",
+        "scopeName": "source.liftplan",
+        "path": "./syntaxes/liftplan.tmLanguage.json"
+      }
+    ],
+    "configuration": {
+      "title": "LiftPlan",
+      "properties": {
+        "liftplan.pythonPath": {
+          "type": "string",
+          "default": "python",
+          "description": "Python executable with Lark installed (the one you run `python -m liftplan` with)."
+        },
+        "liftplan.showVolumes": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show the volume range above each session."
+        }
+      }
+    }
+  }
+}

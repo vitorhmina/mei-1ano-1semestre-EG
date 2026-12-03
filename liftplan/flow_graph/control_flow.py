@@ -24,30 +24,12 @@ from dataclasses import dataclass, field
 from itertools import count, groupby
 from pathlib import Path
 
-from lark import Token, Tree
-
-from ..language.parser import parser
-
-WEEKDAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
+from .. import ast
+from ..checker import elaborate
 
 # statements that never change the flow; they're grouped into blocks
-SIMPLE = {"var_decl", "const_decl", "assign", "perform", "rest"}
+SIMPLE = (ast.VarDecl, ast.Assign, ast.Perform, ast.Rest)
 DECISIONS = {"branch", "loop"}
-
-
-def sessions_in_order(routine):
-    """(routine, week, day, name, block) for each session of a routine, in
-    calendar order: weeks by number, days Monday to Sunday, and the sessions
-    of a day as they're written."""
-    routine_name, *weeks = routine.children
-    for week in sorted(weeks, key=lambda week: int(week.children[0])):
-        week_number, *days = week.children
-        for day in sorted(days, key=lambda day: WEEKDAYS.index(str(day.children[0]))):
-            day_name, *sessions = day.children
-            for session in sessions:
-                session_name, block = session.children
-                yield (str(routine_name), int(week_number), str(day_name),
-                       str(session_name).strip('"'), block)
 
 
 @dataclass
@@ -70,8 +52,8 @@ class Node:
     id: int
     kind: str
     label: str = ""
-    stmts: list = field(default_factory=list)   # only used by blocks
-    tree: Tree = None                           # the if / repeat a branch or loop comes from
+    stmts: list = field(default_factory=list)   # only used by blocks: their AST statements
+    stmt: object = None                         # the If / Repeat / Circuit a branch or loop comes from
     session: Session = None                     # None for start and end and global blocks
 
 
@@ -114,15 +96,6 @@ class ControlFlowGraph:
         return seen
 
 
-def source_text(source, node):
-    """The source code of a token or subtree, squashed onto one line and
-    without the trailing ';'."""
-    if isinstance(node, Token):
-        return str(node)
-    text = source[node.meta.start_pos:node.meta.end_pos]
-    return " ".join(text.split()).rstrip(";").rstrip()
-
-
 class _GraphBuilder:
     """Builds the control-flow graph of one program.
 
@@ -131,8 +104,7 @@ class _GraphBuilder:
     links them to its first node and hands back its own open ends.
     """
 
-    def __init__(self, source):
-        self.source = source
+    def __init__(self):
         self.graph = None
         self.session = None     # the session we're building, if any
         self.loops = []         # headers of the loops we're inside (for back edges)
@@ -153,13 +125,13 @@ class _GraphBuilder:
         """Add a list of statements after open_ends; return the new open ends."""
         block = None            # the current block, while it can still grow
         for stmt in stmts:
-            if stmt.data in SIMPLE:
+            if isinstance(stmt, SIMPLE):
                 if block is None:
                     block = self.new_node("block")
                     self.connect(open_ends, block)
                     open_ends = [(block, "seq")]
                 self.graph.nodes[block].stmts.append(stmt)
-            elif stmt.data == "if_stmt":
+            elif isinstance(stmt, ast.If):
                 block = None
                 open_ends = self.if_statement(stmt, open_ends)
             else:
@@ -168,54 +140,45 @@ class _GraphBuilder:
         return open_ends
 
     def if_statement(self, stmt, open_ends):
-        cond, then_block, *else_block = stmt.children
-        label = f"if ({source_text(self.source, cond)})"
-        branch = self.new_node("branch", label=label, tree=stmt)
+        branch = self.new_node("branch", label=ast.statement_text(stmt), stmt=stmt)
         self.connect(open_ends, branch)
 
-        ends = self.statements(then_block.children, [(branch, "true")])
-        if else_block:
-            ends += self.statements(else_block[0].children, [(branch, "false")])
+        ends = self.statements(stmt.then.stmts, [(branch, "true")])
+        if stmt.otherwise is not None:
+            ends += self.statements(stmt.otherwise.stmts, [(branch, "false")])
         else:
             # no else: the false edge goes straight on to the next statement
             ends.append((branch, "false"))
         return ends
 
     def loop_statement(self, stmt, open_ends):
-        count_expr, body = stmt.children
-        count_text = source_text(self.source, count_expr)
-        if stmt.data == "repeat":
-            label = f"repeat {count_text} times"
-        else:
-            label = f"circuit rounds {count_text}"
-        header = self.new_node("loop", label=label, tree=stmt)
+        header = self.new_node("loop", label=ast.statement_text(stmt), stmt=stmt)
         self.connect(open_ends, header)
 
         # the end of the body goes back to the header
         self.loops.append(header)
-        body_ends = self.statements(body.children, [(header, "body")])
+        body_ends = self.statements(stmt.body.stmts, [(header, "body")])
         self.connect(body_ends, header)
         self.loops.pop()
         return [(header, "exit")]
 
-    def build(self, tree):
-        name = tree.children[0]
-        self.graph = ControlFlowGraph(str(name))
-        self.graph.start = self.new_node("start", label=f"program {name}")
+    def build(self, program):
+        self.graph = ControlFlowGraph(program.name)
+        self.graph.start = self.new_node("start", label=f"program {program.name}")
         open_ends = [(self.graph.start, "seq")]
 
         # Global declarations that come one after another share a block.
         # Exercise declarations don't run, so they're not in the graph.
         pending_decls = []
-        for decl in tree.children[1:]:          # children[0] is the program name
-            if decl.data in ("var_decl", "const_decl"):
+        for decl in program.decls:
+            if isinstance(decl, ast.VarDecl):
                 pending_decls.append(decl)
-            elif decl.data == "routine_decl":
+            elif isinstance(decl, ast.Routine):
                 open_ends = self.statements(pending_decls, open_ends)
                 pending_decls = []
-                for routine, week, day, name, block in sessions_in_order(decl):
-                    session = Session(routine, week, day, name)
-                    open_ends = self.session_graph(session, block, open_ends)
+                for week, day, session in ast.sessions_in_order(decl):
+                    info = Session(decl.name, week, day, session.name)
+                    open_ends = self.session_graph(info, session.body, open_ends)
 
         open_ends = self.statements(pending_decls, open_ends)
         self.graph.end = self.new_node("end", label="end of program")
@@ -226,7 +189,7 @@ class _GraphBuilder:
         self.session = session
         session.entry = self.new_node("entry", label="entry")
         self.connect(open_ends, session.entry)
-        body_ends = self.statements(block.children, [(session.entry, "seq")])
+        body_ends = self.statements(block.stmts, [(session.entry, "seq")])
         session.exit = self.new_node("exit", label="exit")
         self.connect(body_ends, session.exit)
         self.session = None
@@ -234,11 +197,10 @@ class _GraphBuilder:
         return [(session.exit, "calendar")]
 
 
-def build_control_flow_graph(source, tree=None):
-    """The control-flow graph of a program. Pass the tree too if it's already parsed."""
-    if tree is None:
-        tree = parser.parse(source)
-    return _GraphBuilder(source).build(tree)
+def build_control_flow_graph(program):
+    """The control-flow graph of a program: its checked AST (or the source
+    text, which gets parsed and checked first)."""
+    return _GraphBuilder().build(elaborate(program))
 
 
 def metrics(graph, session=None):
@@ -309,18 +271,18 @@ def _escape(text):
     return text.replace("\\", "\\\\").replace('"', '\\"')
 
 
-def _node_dot(source, node):
+def _node_dot(node):
     if node.kind == "block":
         # one line per statement, with its line number; \l left-aligns in Graphviz
         label = ""
         for stmt in node.stmts:
-            label += _escape(f"L{stmt.meta.line}  {source_text(source, stmt)}") + "\\l"
+            label += _escape(f"L{stmt.pos.line}  {ast.statement_text(stmt)}") + "\\l"
     else:
         label = _escape(node.label)
     return f'n{node.id} [label="{label}", {NODE_STYLE[node.kind]}];'
 
 
-def _clusters(out, graph, source, sessions, depth, counter):
+def _clusters(out, graph, sessions, depth, counter):
     """Write the frames of one level, then recurse into the next one.
     The sessions are in calendar order, so a group (a week, a day, ...) is
     always a run of consecutive sessions and groupby is enough."""
@@ -332,26 +294,26 @@ def _clusters(out, graph, source, sessions, depth, counter):
         label = _escape(make_label(group[0]))
         out.append(f'{indent}  label="{label}"; labeljust=l; {CLUSTER_STYLE[level]}')
         if depth + 1 < len(CLUSTER_LEVELS):
-            _clusters(out, graph, source, group, depth + 1, counter)
+            _clusters(out, graph, group, depth + 1, counter)
         else:
             (session,) = group
             for node_id in session.nodes:
-                out.append(f"{indent}  {_node_dot(source, graph.nodes[node_id])}")
+                out.append(f"{indent}  {_node_dot(graph.nodes[node_id])}")
         out.append(f"{indent}}}")
 
 
-def to_dot(graph, source):
+def to_dot(graph):
     """The graph as Graphviz DOT text."""
     out = ["digraph CFG {",
            '  graph [fontname="Helvetica", fontsize=11, nodesep=0.35, ranksep=0.35];',
            '  node  [fontname="Helvetica", fontsize=10, margin="0.14,0.10"];',
            '  edge  [fontname="Helvetica", fontsize=9];']
-    _clusters(out, graph, source, graph.sessions, 0, count())
+    _clusters(out, graph, graph.sessions, 0, count())
 
     # nodes outside any session (start, end, global declarations)
     for node in graph.nodes.values():
         if node.session is None:
-            out.append(f"  {_node_dot(source, node)}")
+            out.append(f"  {_node_dot(node)}")
 
     for edge in graph.edges:
         attrs = []
@@ -398,4 +360,5 @@ def write_graph(dot_text, path):
     command = [dot, f"-T{fmt}", "-o", str(path)]
     if fmt in ("png", "jpg", "jpeg", "bmp"):
         command.insert(2, "-Gdpi=150")      # the default 72 dpi looks blurry
-    subprocess.run(command, input=dot_text, text=True, check=True)
+    # Graphviz reads UTF-8; without this Windows would send cp1252
+    subprocess.run(command, input=dot_text, encoding="utf-8", check=True)

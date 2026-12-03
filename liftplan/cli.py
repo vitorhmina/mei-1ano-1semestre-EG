@@ -7,6 +7,9 @@
     analyze    both analyses, one after the other
     export     calendar file (.ics) for Google Calendar, Outlook, ...
     from-ics   rebuild the program from an exported calendar
+    ast        abstract syntax tree (DOT, or SVG/PNG/PDF with Graphviz)
+    format     the program laid out the standard way (through the AST)
+    editor     JSON for the VS Code extension (program text on stdin)
 """
 import argparse
 import os
@@ -19,8 +22,9 @@ from .analysis.dead_code import dead_code
 from .analysis.volume_range import BUILTINS, report_table, volume_ranges
 from .calendar_export.ics import first_monday, from_ics, to_ics
 from .flow_graph.control_flow import build_control_flow_graph, metrics_table, to_dot, write_graph
-from .language.checker import check_tree
-from .language.parser import parser
+from .ast import to_ast
+from .checker import check_program
+from .parser import parser
 
 
 class Failed(Exception):
@@ -28,7 +32,9 @@ class Failed(Exception):
 
 
 def load(path):
-    """Read, parse and check a program. Returns (source, tree, check result)."""
+    """Read, parse and check a program. Returns (source, checked AST, checker).
+    The Lark tree is only used here, to build the AST; every command after
+    that works on the AST."""
     try:
         with open(path, encoding="utf-8") as f:
             source = f.read()
@@ -45,26 +51,26 @@ def load(path):
     except UnexpectedInput as e:
         print(f"{path}:{e.line}:{e.column}: syntax error\n{e.get_context(source)}", end="")
         raise Failed
-    result = check_tree(tree)
-    errors = result[0]
-    if errors:
-        print("\n".join(errors))
+    program = to_ast(tree)
+    checker = check_program(program)
+    if checker.errors:
+        print("\n".join(checker.errors))
         raise Failed
-    return source, tree, result
+    return source, program, checker
 
 
 def cmd_check(args):
-    _, _, (_, total, sessions) = load(args.file)
+    _, _, checker = load(args.file)
     print("OK - no semantic errors")
-    for (week, day, name), vol in sessions.items():
+    for (week, day, name), vol in checker.sessions.items():
         print(f"  week {week}, {day}, session {name!r}: guaranteed volume {vol}")
-    print(f"  program total: {total}")
+    print(f"  program total: {checker.total}")
 
 
 def cmd_graph(args):
-    source, tree, _ = load(args.file)
-    graph = build_control_flow_graph(source, tree)
-    dot = to_dot(graph, source)
+    _, program, _ = load(args.file)
+    graph = build_control_flow_graph(program)
+    dot = to_dot(graph)
     if args.output:
         write_graph(dot, args.output)
         print(f"Control-flow graph written to {args.output}")
@@ -74,8 +80,8 @@ def cmd_graph(args):
         print(metrics_table(graph), file=sys.stderr)
 
 
-def show_volume(tree):
-    report = volume_ranges(tree)
+def show_volume(program):
+    report = volume_ranges(program)
     assumed = ", ".join(f"{name} in {value}" for name, (_, value) in BUILTINS.items())
     print("Volume range [min, max] in kg, over every execution path")
     print(f"(assuming {assumed})")
@@ -83,32 +89,32 @@ def show_volume(tree):
     print(report_table(report))
 
 
-def show_dead_code(tree):
-    found = dead_code(tree)
+def show_dead_code(program):
+    found = dead_code(program)
     print("\n".join(found) if found else "No dead code")
 
 
 def cmd_volume(args):
-    _, tree, _ = load(args.file)
-    show_volume(tree)
+    _, program, _ = load(args.file)
+    show_volume(program)
 
 
 def cmd_dead_code(args):
-    _, tree, _ = load(args.file)
-    show_dead_code(tree)
+    _, program, _ = load(args.file)
+    show_dead_code(program)
 
 
 def cmd_analyze(args):
-    _, tree, _ = load(args.file)
-    show_volume(tree)
+    _, program, _ = load(args.file)
+    show_volume(program)
     print()
-    show_dead_code(tree)
+    show_dead_code(program)
 
 
 def cmd_export(args):
-    source, tree, _ = load(args.file)
+    source, program, _ = load(args.file)
     start = first_monday(args.start or date.today())
-    text = to_ics(source, tree, start, at=args.time, duration=args.duration)
+    text = to_ics(source, program, start, at=args.time, duration=args.duration)
     if args.output:
         os.makedirs(os.path.dirname(args.output) or ".", exist_ok=True)
         with open(args.output, "w", encoding="utf-8", newline="") as f:
@@ -134,6 +140,58 @@ def cmd_from_ics(args):
         print(f"program written to {args.output}")
     else:
         sys.stdout.write(source)
+
+
+def read_ast(path):
+    """The AST of a file. Only the syntax has to be right: the AST of a
+    program with semantic errors can still be printed or drawn."""
+    from .ast import parse
+    try:
+        with open(path, encoding="utf-8") as f:
+            source = f.read()
+    except OSError as e:
+        print(f"{path}: cannot read file ({e.strerror})", file=sys.stderr)
+        raise Failed
+    try:
+        return parse(source)
+    except UnexpectedInput as e:
+        print(f"{path}:{e.line}:{e.column}: syntax error\n{e.get_context(source)}", end="")
+        raise Failed
+
+
+def cmd_format(args):
+    from .ast import pretty
+    text = pretty(read_ast(args.file))
+    if args.output:
+        with open(args.output, "w", encoding="utf-8") as f:
+            f.write(text)
+        print(f"formatted program written to {args.output} (comments are not kept)")
+    else:
+        sys.stdout.write(text)
+
+
+def cmd_ast(args):
+    from .ast_graph import find_session, to_dot
+    from .checker import check_program
+    program = read_ast(args.file)
+    check_program(program)          # fills in the types drawn on the expressions
+    root = program
+    if args.session:
+        root = find_session(program, args.session)
+        if root is None:
+            print(f"{args.file}: no session called {args.session!r}", file=sys.stderr)
+            raise Failed
+    dot = to_dot(root)
+    if args.output:
+        write_graph(dot, args.output)
+        print(f"AST written to {args.output}")
+    else:
+        sys.stdout.write(dot)
+
+
+def cmd_editor(args):
+    from .editor import main as editor_main
+    editor_main()
 
 
 def iso_date(text):
@@ -187,6 +245,21 @@ def main(argv=None):
     p.add_argument("file", help="calendar made by 'export' (.ics)")
     p.add_argument("-o", "--output", help="output .lp file (default: stdout)")
     p.set_defaults(run=cmd_from_ics)
+
+    p = sub.add_parser("ast", help="the abstract syntax tree, as DOT or an image")
+    p.add_argument("file", help="LiftPlan program (.lp)")
+    p.add_argument("-o", "--output",
+                   help="output file: .dot, or .svg/.png/.pdf (needs Graphviz); default: DOT on stdout")
+    p.add_argument("--session", metavar="NAME", help="draw only this session (a whole program is wide)")
+    p.set_defaults(run=cmd_ast)
+
+    p = sub.add_parser("format", help="the program laid out the standard way (comments are dropped)")
+    p.add_argument("file", help="LiftPlan program (.lp)")
+    p.add_argument("-o", "--output", help="output .lp file (default: stdout)")
+    p.set_defaults(run=cmd_format)
+
+    p = sub.add_parser("editor", help="JSON for the VS Code extension (program on stdin)")
+    p.set_defaults(run=cmd_editor)
 
     args = ap.parse_args(argv)
     try:

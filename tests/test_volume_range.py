@@ -68,13 +68,12 @@ class ConcreteRun(VolumeAnalysis):
     def __init__(self, rng):
         self.rng = rng
 
-    def e_var(self, tree, env):
-        name = str(tree.children[0])
-        if name == "last_rpe":
+    def e_Name(self, name, env):
+        if name.name == "last_rpe":
             return Interval.point(self.rng.choice([1.0, 9.0, 10.0, self.rng.uniform(1, 10)]))
-        if name == "fatigue":
+        if name.name == "fatigue":
             return Interval.point(self.rng.randint(0, 10), integer=True)
-        return super().e_var(tree, env)
+        return super().e_Name(name, env)
 
 
 @pytest.mark.parametrize("name", VALID)

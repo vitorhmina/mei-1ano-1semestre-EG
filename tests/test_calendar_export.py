@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from liftplan import check, parser, volume_ranges
+from liftplan import ast, check, parser, volume_ranges
 from liftplan.calendar_export.ics import escape, fold, from_ics, read_ics, to_ics, unescape
 
 EXAMPLES = Path(__file__).resolve().parent.parent / "examples"
@@ -41,28 +41,25 @@ def description(src):
 WEEKDAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
 
 
-def normal(tree):
+def normal(src):
     """What a program means, whatever its layout: the global declarations and
-    the sessions in the order they run, plus the exercises.
+    the sessions in the order they run, plus the exercises. Parts of the AST
+    are compared as values (positions don't count).
 
     Written here on purpose instead of reusing the export's own code, so the
     round trip is checked by something independent."""
     steps = []
     exercises = []
-    for decl in tree.children[1:]:
-        if decl.data == "exercise_decl":
+    for decl in ast.parse(src).decls:
+        if isinstance(decl, ast.Exercise):
             exercises.append(decl)
-        elif decl.data in ("var_decl", "const_decl"):
+        elif isinstance(decl, ast.VarDecl):
             steps.append(("decl", decl))
         else:
-            routine, *weeks = decl.children
-            for week in sorted(weeks, key=lambda w: int(w.children[0])):
-                number, *days = week.children
-                for day in sorted(days, key=lambda d: WEEKDAYS.index(str(d.children[0]))):
-                    day_name, *sessions = day.children
-                    for session in sessions:
-                        name, block = session.children
-                        steps.append((str(routine), int(number), str(day_name), str(name), block))
+            for week in sorted(decl.weeks, key=lambda w: w.number):
+                for day in sorted(week.days, key=lambda d: WEEKDAYS.index(d.name)):
+                    for session in day.sessions:
+                        steps.append((decl.name, week.number, day.name, session.name, session.body))
     return steps, exercises
 
 
@@ -72,9 +69,8 @@ def test_round_trip_gives_the_same_program(name, at):
     src = example(name)
     back = from_ics(export(src, at=at))
     assert check(back)[0] == []
-    t1, t2 = parser.parse(src), parser.parse(back)
-    assert normal(t1) == normal(t2)
-    assert volume_ranges(t1) == volume_ranges(t2)
+    assert normal(src) == normal(back)
+    assert volume_ranges(src) == volume_ranges(back)
 
 
 def test_round_trip_keeps_several_routines_and_declarations_in_place():
@@ -84,7 +80,7 @@ def test_round_trip_keeps_several_routines_and_declarations_in_place():
            'const k : int = 3; '
            'routine B { week 1 { monday { session "c" { if (heavy) { do Squat sets k reps 1; } } } } } }')
     back = from_ics(export(src))
-    assert normal(parser.parse(src)) == normal(parser.parse(back))
+    assert normal(src) == normal(back)
 
 
 # ---- dates ---------------------------------------------------------------------

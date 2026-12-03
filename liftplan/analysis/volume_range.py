@@ -6,7 +6,9 @@ the day (how hard the sets feel, how tired the athlete is).
 
 The idea is abstract interpretation: we run the program once, in calendar
 order, but with intervals instead of numbers. A number becomes [lo, hi], a
-bool becomes the set of values it can take ({True}, {False} or both).
+bool becomes the set of values it can take ({True}, {False} or both). The
+run itself goes over the control-flow graph (dataflow.py); this module has
+the abstract values and the rules:
 
 - an `if` whose condition we can decide only runs that branch; otherwise we
   run both and join the results
@@ -20,29 +22,13 @@ than the true range, because each variable is tracked on its own.
 import math
 from dataclasses import dataclass
 
-from ..language.checker import MASS_UNITS
+from .. import ast
+from ..checker import MASS_UNITS, elaborate
 
 INF = math.inf
 
 # Loops with more iterations than this aren't unrolled (see widened_loop).
 LIMIT = 1000
-
-WEEKDAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
-
-
-def sessions_in_order(routine):
-    """(routine, week, day, name, block) for each session of a routine, in
-    calendar order: weeks by number, days Monday to Sunday, and the sessions
-    of a day as they're written."""
-    routine_name, *weeks = routine.children
-    for week in sorted(weeks, key=lambda week: int(week.children[0])):
-        week_number, *days = week.children
-        for day in sorted(days, key=lambda day: WEEKDAYS.index(str(day.children[0]))):
-            day_name, *sessions = day.children
-            for session in sessions:
-                session_name, block = session.children
-                yield (str(routine_name), int(week_number), str(day_name),
-                       str(session_name).strip('"'), block)
 
 
 def _mul(a, b):
@@ -208,95 +194,92 @@ class VolumeReport:
 
 
 class VolumeAnalysis:
-    """Runs a (checked) program on abstract values.
+    """The same rules, applied by walking the AST instead of the graph.
+    The training sheet uses this one: it rewrites every if and loop as
+    text, so it needs to know which statements make up each branch and
+    each loop body, and the AST gives that directly. The tests check that
+    both give the same volumes.
 
-    Statement methods update the Env in place and return the volume they add.
-    Expression methods are prefixed with e_ (so `true`, `var`, ... don't
-    clash with statement names) and return an abstract value.
+    Statement methods are named after the AST node (If, Repeat, ...),
+    update the Env in place and return the volume they add. Expression
+    methods are e_ and the node's name (e_Binary, ...) and return an
+    abstract value.
     """
 
-    def run(self, tree):
+    def run(self, program):
         """Run the whole program: the global declarations as they come, and the
         sessions in calendar order, so a global variable changed on Monday is
         seen on Thursday."""
+        program = elaborate(program)
         env = Env([dict(BUILTINS), {}])
         sessions = []
-        for decl in tree.children[1:]:          # children[0] is the program name
-            if decl.data in ("var_decl", "const_decl"):
+        for decl in program.decls:
+            if isinstance(decl, ast.VarDecl):
                 self.stmt(decl, env)
-            elif decl.data == "routine_decl":
-                for routine, week, day, name, block in sessions_in_order(decl):
-                    volume = self.block(block, env)
-                    sessions.append(SessionVolume(routine, week, day, name, volume))
+            elif isinstance(decl, ast.Routine):
+                for week, day, session in ast.sessions_in_order(decl):
+                    volume = self.Block(session.body, env)
+                    sessions.append(SessionVolume(decl.name, week, day, session.name, volume))
         return VolumeReport(sessions)
 
     # --- statements ---
 
-    def stmt(self, tree, env):
-        method = getattr(self, tree.data)
-        return method(tree, env)
+    def stmt(self, stmt, env):
+        return getattr(self, type(stmt).__name__)(stmt, env)
 
-    def block(self, tree, env):
+    def Block(self, block, env):
         env.scopes.append({})
         volume = ZERO
-        for stmt in tree.children:
+        for stmt in block.stmts:
             volume = volume + self.stmt(stmt, env)
         env.scopes.pop()
         return volume
 
-    def var_decl(self, tree, env):
-        name, typ, expr = tree.children
-        env.declare(str(name), str(typ), self.value(expr, env))
+    def VarDecl(self, decl, env):
+        env.declare(decl.name, decl.type, self.value(decl.value, env))
         return ZERO
 
-    const_decl = var_decl
-
-    def assign(self, tree, env):
-        name, expr = tree.children
-        env.assign(str(name), self.value(expr, env))
+    def Assign(self, assign, env):
+        env.assign(assign.name, self.value(assign.value, env))
         return ZERO
 
-    def perform(self, tree, env):
-        _exercise, sets_expr, reps_expr, *options = tree.children
+    def Perform(self, perform, env):
         load = Interval.point(1)                # bodyweight counts as 1
-        for option in options:
-            if option.data == "load":
-                expr, *unit = option.children
-                load = self.value(expr, env)
-                if unit and str(unit[0]) in MASS_UNITS:
-                    load = load * Interval.point(MASS_UNITS[str(unit[0])])
-        sets = self.value(sets_expr, env)
-        reps = self.value(reps_expr, env)
+        if perform.load is not None:
+            load = self.value(perform.load.value, env)
+            if perform.load.unit in MASS_UNITS:
+                load = load * Interval.point(MASS_UNITS[perform.load.unit])
+        sets = self.value(perform.sets, env)
+        reps = self.value(perform.reps, env)
         return sets * reps * load
 
-    def rest(self, tree, env):
+    def Rest(self, rest, env):
         return ZERO
 
-    def if_stmt(self, tree, env):
-        cond, then_block, *else_block = tree.children
-        truth = self.value(cond, env)
+    def If(self, stmt, env):
+        truth = self.value(stmt.cond, env)
 
         if truth == {True}:
-            return self.block(then_block, env)
+            return self.Block(stmt.then, env)
         if truth == {False}:
-            if else_block:
-                return self.block(else_block[0], env)
+            if stmt.otherwise is not None:
+                return self.Block(stmt.otherwise, env)
             return ZERO
 
         # Could go either way: run each branch on its own copy of the state,
         # then merge the two states and the two volumes.
         other_env = env.copy()
-        then_volume = self.block(then_block, env)
-        if else_block:
-            else_volume = self.block(else_block[0], other_env)
+        then_volume = self.Block(stmt.then, env)
+        if stmt.otherwise is not None:
+            else_volume = self.Block(stmt.otherwise, other_env)
         else:
             else_volume = ZERO
         env.scopes = env.join(other_env).scopes
         return then_volume.join(else_volume)
 
-    def repeat(self, tree, env):
-        count_expr, body = tree.children
-        count = self.value(count_expr, env)
+    def Repeat(self, loop, env):
+        count = self.value(loop_count(loop), env)
+        body = loop.body
 
         # a count of zero or less just means the body never runs
         fewest = max(0, math.ceil(count.lo))
@@ -317,7 +300,7 @@ class VolumeAnalysis:
 
         volume_so_far = ZERO
         for round_number in range(1, most + 1):
-            volume_so_far = volume_so_far + self.block(body, env)
+            volume_so_far = volume_so_far + self.Block(body, env)
             if round_number < fewest:
                 continue
             if end_env is None:
@@ -330,13 +313,13 @@ class VolumeAnalysis:
         env.scopes = end_env.scopes
         return end_volume
 
-    circuit = repeat
+    Circuit = Repeat
 
     def widened_loop(self, body, env, count):
         """Too many rounds to unroll. Anything the body assigns could end up
         with any value, so we forget what we knew about it, before and after
         running the body once."""
-        assigned = {str(a.children[0]) for a in body.find_data("assign")}
+        assigned = {a.name for a in ast.find_all(body, ast.Assign)}
 
         def forget_assigned():
             for name in assigned:
@@ -344,73 +327,59 @@ class VolumeAnalysis:
                 env.assign(name, TOP[typ])
 
         forget_assigned()
-        one_round = self.block(body, env)
+        one_round = self.Block(body, env)
         forget_assigned()
         return count * one_round
 
     # --- expressions ---
 
-    def value(self, tree, env):
-        method = getattr(self, "e_" + tree.data)
-        return method(tree, env)
+    def value(self, expr, env):
+        return getattr(self, "e_" + type(expr).__name__)(expr, env)
 
-    def e_int_lit(self, tree, env):
-        return Interval.point(int(tree.children[0]), integer=True)
+    def e_IntLit(self, lit, env):
+        return Interval.point(lit.value, integer=True)
 
-    def e_float_lit(self, tree, env):
-        return Interval.point(float(tree.children[0]))
+    def e_FloatLit(self, lit, env):
+        return Interval.point(lit.value)
 
-    def e_str_lit(self, tree, env):
+    def e_StrLit(self, lit, env):
         return None
 
-    def e_true(self, tree, env):
-        return frozenset({True})
+    def e_BoolLit(self, lit, env):
+        return frozenset({lit.value})
 
-    def e_false(self, tree, env):
-        return frozenset({False})
-
-    def e_var(self, tree, env):
-        _typ, value = env.lookup(str(tree.children[0]))
+    def e_Name(self, name, env):
+        _typ, value = env.lookup(name.name)
         return value
 
-    def _operands(self, tree, env):
-        left, _operator, right = tree.children
-        return self.value(left, env), self.value(right, env)
+    def e_Binary(self, expr, env):
+        a = self.value(expr.left, env)
+        b = self.value(expr.right, env)
+        op = expr.op
+        if op == "+":
+            return a + b
+        if op == "-":
+            return a - b
+        if op == "*":
+            return a * b
+        if op == "/":
+            return a / b
+        if op == "and":
+            return frozenset(x and y for x in a for y in b)
+        if op == "or":
+            return frozenset(x or y for x in a for y in b)
+        return compare(op, a, b)
 
-    def e_plus(self, tree, env):
-        a, b = self._operands(tree, env)
-        return a + b
+    def e_Unary(self, expr, env):
+        value = self.value(expr.operand, env)
+        if expr.op == "not":
+            return frozenset(not v for v in value)
+        return -value
 
-    def e_minus(self, tree, env):
-        a, b = self._operands(tree, env)
-        return a - b
 
-    def e_times(self, tree, env):
-        a, b = self._operands(tree, env)
-        return a * b
-
-    def e_divide(self, tree, env):
-        a, b = self._operands(tree, env)
-        return a / b
-
-    def e_neg(self, tree, env):
-        return -self.value(tree.children[1], env)
-
-    def e_rel(self, tree, env):
-        left, op, right = tree.children
-        return compare(str(op), self.value(left, env), self.value(right, env))
-
-    def e_not_(self, tree, env):
-        values = self.value(tree.children[0], env)
-        return frozenset(not v for v in values)
-
-    def e_and_(self, tree, env):
-        left, right = (self.value(child, env) for child in tree.children)
-        return frozenset(x and y for x in left for y in right)
-
-    def e_or_(self, tree, env):
-        left, right = (self.value(child, env) for child in tree.children)
-        return frozenset(x or y for x in left for y in right)
+def loop_count(loop):
+    """How many times a Repeat or Circuit goes round (the expression)."""
+    return loop.count if isinstance(loop, ast.Repeat) else loop.rounds
 
 
 def compare(op, a, b):
@@ -447,9 +416,18 @@ def compare(op, a, b):
     return BOTH                 # strings aren't tracked, so we can't tell
 
 
-def volume_ranges(tree):
-    """VolumeReport of a parsed program that has passed the checker."""
-    return VolumeAnalysis().run(tree)
+def volume_ranges(program):
+    """VolumeReport of a program that has passed the checker (its AST, or
+    the source text), worked out on its control-flow graph (see dataflow.py)."""
+    # imported here because dataflow.py builds on this module
+    from ..flow_graph.control_flow import build_control_flow_graph
+    from .dataflow import GraphRun
+
+    graph = build_control_flow_graph(program)
+    run = GraphRun(graph).run()
+    sessions = [SessionVolume(s.routine, s.week, s.day, s.name, run.session_volumes.get(s.exit, ZERO))
+                for s in graph.sessions]
+    return VolumeReport(sessions)
 
 
 def report_table(report):
