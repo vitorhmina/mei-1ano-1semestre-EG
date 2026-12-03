@@ -65,8 +65,8 @@ Com o [Graphviz](https://graphviz.org/) instalado, `-o out/leg_day.svg` (ou `.pn
 Análises estáticas: cada uma pode correr sozinha, ou as duas juntas com `analyze`:
 
 ```bash
-python -m liftplan volume examples/gym_split.lp       # intervalo de volume (Secção 6.1)
-python -m liftplan dead-code examples/dead_code.lp    # código morto (Secção 6.2)
+python -m liftplan volume examples/gym_split.lp       # intervalo de volume (Secção 7.1)
+python -m liftplan dead-code examples/dead_code.lp    # código morto (Secção 7.2)
 python -m liftplan analyze examples/gym_split.lp      # as duas
 ```
 
@@ -92,7 +92,7 @@ whole program                                  29271.0     29511.0
 No dead code
 ```
 
-Exportação para calendário (`.ics`), para importar no Google Calendar, Outlook ou Apple Calendar (Secção 7.1):
+Exportação para calendário (`.ics`), para importar no Google Calendar, Outlook ou Apple Calendar (Secção 8.1):
 
 ```bash
 python -m liftplan export examples/gym_split.lp -o out/gym_split.ics --start 2026-12-07
@@ -114,7 +114,7 @@ A própria AST pode ser desenhada (com o Graphviz), toda ou só uma sessão:
 python -m liftplan ast examples/leg_day.lp --session "Leg Day" -o out/leg_day_ast.png
 ```
 
-Extensão para o VS Code, com realce de sintaxe, erros e avisos enquanto se escreve, a estrutura do programa e o volume de cada sessão (Secção 8.1). Requer Node.js:
+Extensão para o VS Code, com realce de sintaxe, erros e avisos enquanto se escreve, a estrutura do programa e o volume de cada sessão (Secção 9.1). Requer Node.js:
 
 ```bash
 cd liftplan/language/vscode-extension
@@ -152,6 +152,7 @@ examples/                   programas LiftPlan (.lp) de exemplo, válidos e com 
 tests/                      testes (pytest)
 docs/
   attribute_grammar.lark    especificação completa da gramática de atributos
+  images/                   figuras do relatório (AST e CFG)
   fase1/                    entrega da Fase 1 (relatório em PDF e apresentação)
 TODO.md                     o que falta fazer na Parte II
 ```
@@ -181,13 +182,18 @@ TODO.md                     o que falta fazer na Parte II
 5. Alterações à Linguagem (Parte II)
    - 5.1 Unidades
    - 5.2 Atributos dos exercícios
-6. Análise Estática
-   - 6.1 Intervalo de volume
-   - 6.2 Código morto
-7. Transformação
-   - 7.1 Exportação para calendário (iCalendar)
-8. Integração com Ferramentas
-   - 8.1 Extensão para o VS Code
+6. Representações Intermédias
+   - 6.1 Arquitetura
+   - 6.2 Árvore de sintaxe abstrata (AST)
+   - 6.3 Grafo de fluxo de controlo (CFG)
+   - 6.4 Escolha das representações
+7. Análise Estática
+   - 7.1 Intervalo de volume
+   - 7.2 Código morto
+8. Transformação
+   - 8.1 Exportação para calendário (iCalendar)
+9. Integração com Ferramentas
+   - 9.1 Extensão para o VS Code
 
 ---
 
@@ -330,7 +336,7 @@ program MyGymPlan {
 
 *Listagem 1: Programa `MyGymPlan` (ficheiro `examples/gym_split.lp`).*
 
-O volume de uma prescrição é `sets * reps * load` (sem `load`, vale 1). Diz-se "garantido" porque só conta o que se sabe antes de executar. As séries de supino e de agachamento usam as variáveis `bench_weight` e `squat_weight`, que podem mudar com o `if`, por isso não entram na conta; as outras cargas são literais. Cada sessão pertence a um dia da semana, o que permite exportar o plano para um calendário (Secção 7.1). Os volumes garantidos são:
+O volume de uma prescrição é `sets * reps * load` (sem `load`, vale 1). Diz-se "garantido" porque só conta o que se sabe antes de executar. As séries de supino e de agachamento usam as variáveis `bench_weight` e `squat_weight`, que podem mudar com o `if`, por isso não entram na conta; as outras cargas são literais. Cada sessão pertence a um dia da semana, o que permite exportar o plano para um calendário (Secção 8.1). Os volumes garantidos são:
 
 | Semana | Sessão | Cálculo | Volume |
 |---|---|---|---:|
@@ -829,9 +835,98 @@ Testes: `tests/test_exercises.py`.
 
 ---
 
-# 6 Análise Estática
+# 6 Representações Intermédias
 
-## 6.1 Intervalo de volume
+Entre o texto de um programa e as ferramentas que o usam há três representações: a árvore do Lark, a árvore de sintaxe abstrata (AST) e o grafo de fluxo de controlo (CFG). Cada uma serve uma parte do trabalho.
+
+## 6.1 Arquitetura
+
+```mermaid
+flowchart LR
+    src["programa .lp"] --> parser["parser<br/>(Lark, LALR)"]
+    parser --> lark["árvore do Lark"]
+    lark --> toast["to_ast"]
+    toast --> ast["AST"]
+    ast --> checker["verificação<br/>semântica"]
+    checker --> checked["AST verificada<br/>(tipos, declarações)"]
+    checked --> cfg["CFG"]
+    cfg --> dataflow["fluxo de dados"]
+    dataflow --> volume["intervalo de volume"]
+    dataflow --> dead["código morto"]
+    checked --> sheet["ficha de treino<br/>e .ics"]
+    ast --> format["format<br/>(pretty-printer)"]
+    checked --> cli["CLI e<br/>extensão VS Code"]
+    volume --> cli
+    dead --> cli
+```
+
+*Figura 1: Da fonte às ferramentas.*
+
+- **Parser** (`liftplan/language/parser.py`): o Lark gera um analisador LALR(1) a partir da gramática (Capítulo 2). A árvore que devolve só é usada para construir a AST.
+- **AST** (`liftplan/language/ast.py`): construída pela classe `ToAst`, um `Transformer` do Lark (Secção 6.2).
+- **Verificação semântica** (`liftplan/language/checker.py`): percorre a AST, assinala os erros (Capítulo 3) e completa-a com os tipos e as declarações (Secção 3.5).
+- **CFG** (`liftplan/flow_graph/control_flow.py`): construído a partir da AST verificada (Secção 6.3). As duas análises estáticas correm sobre ele (Capítulo 7).
+- **Ferramentas**: a ficha de treino e a exportação para calendário (Capítulo 8) e o `format` partem da AST; a linha de comandos e a extensão do VS Code (Capítulo 9) mostram os resultados.
+
+O comando `python -m liftplan` passa por estes passos pela mesma ordem, e a função `elaborate` faz numa só chamada a parte até à AST verificada.
+
+## 6.2 Árvore de sintaxe abstrata (AST)
+
+A árvore do Lark segue a gramática: cada nó é um `Tree(nome da regra, filhos)`, e o código que a usa tem de saber que a condição de um `if` é o primeiro filho, ou que um `do` tem carga se algum filho se chamar `load`. A AST diz o mesmo com campos com nome (`stmt.cond`, `stmt.then`, `perform.load`) e deixa de fora o que só a sintaxe precisa: palavras reservadas, `;`, chavetas e as camadas de precedência das expressões.
+
+| Camada | Nós |
+|---|---|
+| Programa | `Program`, `Exercise` e `Attribute`, `Routine`, `Week`, `Day`, `Session` |
+| Instruções | `VarDecl` (também `const`), `Assign`, `Perform`, `Rest`, `If`, `Repeat`, `Circuit`, `Block` |
+| Expressões | `IntLit`, `FloatLit`, `StrLit`, `BoolLit`, `Name`, `Binary` (`op`, `left`, `right`), `Unary` |
+
+*Tabela 9: Nós da AST.*
+
+Cada nó guarda a sua posição no ficheiro, para as mensagens de erro, o editor e a exportação (que copia o código de cada sessão, com os comentários). A verificação semântica acrescenta duas anotações: o tipo de cada expressão (`type`) e, em cada nome, atribuição e `do`, a declaração a que se refere (`decl`). As posições e as anotações não contam quando dois nós são comparados, por isso dois programas escritos da mesma forma têm ASTs iguais, onde quer que estejam no ficheiro.
+
+A Figura 2 mostra a AST da sessão "Leg Day", com o tipo de cada expressão (`python -m liftplan ast examples/leg_day.lp --session "Leg Day" -o leg_day_ast.png`).
+
+![AST da sessão "Leg Day"](docs/images/leg_day_ast.png)
+
+*Figura 2: AST verificada da sessão "Leg Day" (`examples/leg_day.lp`). A azul, a estrutura do programa; a laranja, as instruções; a verde, as expressões, cada uma com o seu tipo; a cinzento, os blocos e as quantidades (carga ou descanso com a unidade).*
+
+**Evidência.** O *pretty-printer* (`pretty`, comando `format`) escreve uma AST de volta como código LiftPlan. Os testes (`tests/test_ast.py`) verificam que, para todos os exemplos, voltar a analisar o código escrito dá a mesma AST, e que escrever duas vezes dá o mesmo texto. As expressões só levam parênteses onde a precedência os exige, por isso há ainda um teste com 500 expressões geradas ao acaso, que voltam iguais depois de escritas e lidas outra vez. Os comentários não fazem parte da AST e perdem-se no `format`.
+
+## 6.3 Grafo de fluxo de controlo (CFG)
+
+O CFG mostra a ordem pela qual as instruções podem correr. O programa corre como um calendário: primeiro as declarações globais, depois cada sessão pela ordem do calendário (semana a semana, de segunda a domingo). Cada sessão tem um nó de entrada e um de saída, e a saída de uma liga à entrada da seguinte, por isso as variáveis globais passam de sessão para sessão.
+
+| Nó | Representa |
+|---|---|
+| `start`, `end` | Início e fim do programa |
+| `entry`, `exit` | Início e fim de uma sessão |
+| `block` | Instruções seguidas que não mudam o fluxo (`var`, `const`, atribuições, `do`, `rest`) |
+| `branch` | Um `if`, com as arestas `true` e `false` |
+| `loop` | O cabeçalho de um `repeat` ou `circuit`, com as arestas `body` (mais uma volta) e `exit` (acabou) |
+
+*Tabela 10: Nós do CFG.*
+
+As arestas `seq` ligam instruções seguidas, e as `calendar` ligam uma sessão à seguinte. O fim do corpo de um ciclo volta ao cabeçalho por uma **aresta de retorno**. Depois de um `if` não há nó de junção: a instrução seguinte liga-se diretamente às pontas soltas dos dois ramos (ou do ramo `true` e da aresta `false`, se não houver `else`).
+
+Para cada sessão calcula-se o número de nós `N`, de arestas `E`, de decisões (nós `branch` e `loop`) e a complexidade ciclomática `M = E − N + 2`. Na sessão "Leg Day" (Figura 3), `N = 16`, `E = 21`, há 6 decisões e `M = 7`: há sete caminhos independentes, um a mais do que o número de decisões.
+
+![CFG do programa LegDay](docs/images/leg_day_cfg.png)
+
+*Figura 3: CFG de `examples/leg_day.lp` (`python -m liftplan graph examples/leg_day.lp -o leg_day_cfg.png`). As molduras agrupam rotina, semana, dia e sessão; as arestas tracejadas voltam ao cabeçalho de um ciclo.*
+
+**Evidência.** Os testes (`tests/test_control_flow.py`) verificam, para todos os exemplos, que `M` é sempre o número de decisões mais um, que todos os nós de uma sessão estão num caminho da entrada à saída, e que as arestas de retorno vão sempre para o cabeçalho de um ciclo. Verificam também a forma do grafo em casos pequenos: instruções seguidas num só bloco, um `if` sem `else` e as declarações globais antes da primeira sessão.
+
+## 6.4 Escolha das representações
+
+- **A AST serve para tudo o que depende da estrutura do programa.** A verificação semântica segue os âmbitos (blocos dentro de blocos); a ficha de treino escreve cada `if` e cada ciclo como texto, por isso precisa de saber que instruções formam cada ramo e cada corpo; o *pretty-printer* reescreve o programa. Com as ligações às declarações, a AST já tem também a informação de definição e uso: cada leitura de uma variável aponta para a sua declaração.
+- **O CFG serve para as análises que dependem do fluxo.** O intervalo de volume depende de que ramo corre e de quantas voltas dá cada ciclo, e o código morto é, por definição, uma pergunta sobre as arestas que nunca podem ser seguidas. As duas são análises de fluxo de dados para a frente sobre o CFG (Capítulo 7).
+- **Não há grafo de dependências de dados nem PDG.** Um grafo de dados liga cada valor ao sítio onde é lido, mas perde as condições e o número de voltas dos ciclos, que são exatamente o que as duas análises precisam. Seria útil para perguntas sobre os próprios valores, como "este valor nunca é usado", que este trabalho não faz; e as ligações de definição e uso já estão na AST.
+
+---
+
+# 7 Análise Estática
+
+## 7.1 Intervalo de volume
 
 **Propósito.** O volume garantido da Parte I (Secção 3.4) é só um mínimo e é pessimista: uma carga que depende de uma variável conta como 0, e um `if` sem `else` também. Esta análise calcula, para cada sessão, semana e para o programa, um intervalo **[mín, máx]** que contém o volume de *qualquer* execução. Com ele, um treinador sabe quanto trabalho o plano pode pedir no melhor e no pior caso, consoante o `last_rpe` e a `fatigue` do atleta.
 
@@ -862,7 +957,7 @@ O volume de cada semana e do programa é a soma dos intervalos das sessões.
 
 **Resultados.** No programa `MyGymPlan` (`examples/gym_split.lp`), o volume garantido não contava as séries de supino e de agachamento, porque as cargas são variáveis. A análise sabe que na semana 1 `bench_weight` vale 60.0 e `squat_weight` 70.0, por isso essas sessões ficam com um valor exato ("Chest & Triceps": `1500 + 4*8*60.0` = **3420.0**). Depois do `if`, cada carga pode ter subido ou não, e na semana 2 a série vale `4*8*[60.0, 62.5]`: a sessão fica em **[3480.0, 3560.0]**, e a de pernas em `5256 + 4*8*[70.0, 75.0]` = **[7496.0, 7656.0]**. No exemplo `leg_day.lp`, a carga do agachamento muda dentro de um `repeat` consoante o `last_rpe`, e há um `circuit` dentro de um `if` sem `else` (só se faz quando o atleta não está cansado, `tired` falso). O resultado, **[1800.0, 5060.0]**, é exato: o mínimo é o caminho cansado, com a carga a descer (`8 * (80 + 75 + 70)`), e o máximo o caminho normal, com a carga a subir e o circuito (`8 * (100 + 102.5 + 105) + 2600`).
 
-**Evidência.** Além de testes com valores calculados à mão, `tests/test_volume_range.py` executa o programa com valores concretos aleatórios de `last_rpe` e `fatigue` (300 execuções por exemplo, cada uma um só caminho) e verifica que o volume de cada execução fica sempre dentro do intervalo calculado sobre o CFG. A ficha de treino (Secção 7.1) aplica as mesmas regras percorrendo a AST, porque precisa de saber que instruções formam cada ramo e cada ciclo para os escrever como texto; `tests/test_dataflow.py` verifica que as duas formas dão os mesmos volumes, nos exemplos e em casos com `if`, ciclos encadeados, contagens em intervalo, *widening* e variáveis locais que escondem globais.
+**Evidência.** Além de testes com valores calculados à mão, `tests/test_volume_range.py` executa o programa com valores concretos aleatórios de `last_rpe` e `fatigue` (300 execuções por exemplo, cada uma um só caminho) e verifica que o volume de cada execução fica sempre dentro do intervalo calculado sobre o CFG. A ficha de treino (Secção 8.1) aplica as mesmas regras percorrendo a AST, porque precisa de saber que instruções formam cada ramo e cada ciclo para os escrever como texto; `tests/test_dataflow.py` verifica que as duas formas dão os mesmos volumes, nos exemplos e em casos com `if`, ciclos encadeados, contagens em intervalo, *widening* e variáveis locais que escondem globais.
 
 **Limitações.**
 
@@ -871,7 +966,7 @@ O volume de cada semana e do programa é a soma dos intervalos das sessões.
 - Ciclos com mais de 1000 voltas não são desenrolados. As variáveis que mudam no corpo passam a "qualquer valor", e o máximo pode ficar infinito (`inf`).
 - Os limites de `last_rpe` e `fatigue` são uma escolha; outros limites dariam outros intervalos.
 
-## 6.2 Código morto
+## 7.2 Código morto
 
 **Propósito.** Encontrar partes de um plano que nunca correm. Num plano de treino, isso quer dizer exercícios que o atleta nunca vai fazer, quase sempre por engano do treinador:
 
@@ -887,7 +982,7 @@ São **avisos**, não erros: o programa continua válido. O comando `dead-code` 
 
 Uma aresta conta como seguida se o for em pelo menos uma das vezes que o nó é visitado (em qualquer sessão ou volta de ciclo). Um `if` sempre verdadeiro sem `else` não é código morto: tudo corre, a condição é só desnecessária. Os nós por trás de uma aresta cortada nunca são alcançados, por isso cada caso dá um só aviso, no `if` ou ciclo onde começa.
 
-**Pressupostos.** Os mesmos da Secção 6.1: `last_rpe` em [1, 10], `fatigue` em [0, 10], e um programa sem erros semânticos.
+**Pressupostos.** Os mesmos da Secção 7.1: `last_rpe` em [1, 10], `fatigue` em [0, 10], e um programa sem erros semânticos.
 
 **Resultados.** Os três exemplos válidos não têm código morto. O rascunho `examples/dead_code.lp` tem três casos (`python -m liftplan dead-code examples/dead_code.lp`):
 
@@ -929,15 +1024,15 @@ Como a análise segue o calendário, também apanha casos que dependem da ordem:
 
 **Limitações.**
 
-- A análise herda a imprecisão dos intervalos (Secção 6.1). Pode deixar escapar código morto, por exemplo quando a condição depende da relação entre duas variáveis, mas nunca dá um aviso falso: se diz que um ramo nunca corre, é verdade para qualquer execução.
+- A análise herda a imprecisão dos intervalos (Secção 7.1). Pode deixar escapar código morto, por exemplo quando a condição depende da relação entre duas variáveis, mas nunca dá um aviso falso: se diz que um ramo nunca corre, é verdade para qualquer execução.
 - Os ciclos com mais de 1000 voltas usam *widening*, o que pode esconder código morto dentro deles.
 - Um aviso diz onde está o problema, mas não o corrige: apagar o ramo ou mudar a condição é uma decisão do treinador.
 
 ---
 
-# 7 Transformação
+# 8 Transformação
 
-## 7.1 Exportação para calendário (iCalendar)
+## 8.1 Exportação para calendário (iCalendar)
 
 **Propósito.** Um plano de treino é usado no dia a dia, e o sítio natural para o consultar é o calendário do telemóvel. Esta transformação converte um programa LiftPlan num ficheiro **iCalendar** (`.ics`, RFC 5545), o formato que o Google Calendar, o Apple Calendar e o Outlook importam. Cada sessão passa a ser um evento no seu dia, com a ficha de treino na descrição.
 
@@ -947,7 +1042,7 @@ Como a análise segue o calendário, também apanha casos que dependem da ordem:
 - **Eventos.** Por omissão, de dia inteiro. Com `--time 18:00 --duration 75`, ficam com hora, e as sessões do mesmo dia ficam seguidas. O `UID` de cada evento é estável (programa, rotina, semana, dia, sessão), por isso importar de novo atualiza os eventos em vez de os duplicar.
 - **Título.** O nome da sessão e a semana (`Legs & Shoulders (week 1)`). O nome da rotina só aparece quando o programa tem várias.
 - **Ficha de treino.** Quem treina não é um computador: quer uma lista de exercícios para seguir, não condições e ciclos para processar. A descrição é escrita como um treinador a escreveria (`liftplan/calendar_export/training_sheet.py`):
-  - **Os números são os de um dia normal**: o atleta sente-se bem (cansaço 5 em 10) e cada série corre como planeado (o RPE pedido, ou 8). O programa é executado com esses valores, reutilizando a análise de volume da Secção 6.1, e cada exercício e descanso é escrito à medida que corre. As variáveis dão lugar aos números que guardam, e os ciclos são escritos série a série, cada uma com o seu peso.
+  - **Os números são os de um dia normal**: o atleta sente-se bem (cansaço 5 em 10) e cada série corre como planeado (o RPE pedido, ou 8). O programa é executado com esses valores, reutilizando a análise de volume da Secção 7.1, e cada exercício e descanso é escrito à medida que corre. As variáveis dão lugar aos números que guardam, e os ciclos são escritos série a série, cada uma com o seu peso.
   - **As decisões do dia ficam como notas** sobre o que fazer de diferente. Só o atleta sabe, no dia, como se sente (`fatigue`) e como correu uma série (`last_rpe`), por isso um `if` sobre esses valores segue o caminho do dia normal, e o outro caminho fica como nota: `If you're feeling tired today (more than 7 out of 10), skip these:`. Uma variável `bool` definida a partir deles (`var tired : bool = fatigue > 7;`) é escrita como essa condição.
   - **Sem jargão**: o RPE é explicado pelas repetições que ficam por fazer (`leave about 2 reps in the tank`; `the last set felt easy (3 or more reps left)`), e o cansaço como uma nota de 0 a 10.
   - **Séries iguais seguidas ficam numa linha**: `Calf Raise: 2 × 15 @ 40 kg, 30 s rest between sets`. Um ciclo de uma só série com uma nota lá dentro fica como séries de um exercício, com a nota sobre o que fazer depois de cada série.
@@ -998,16 +1093,16 @@ A ficha de treino tem testes próprios (o texto exato das sessões das Listagens
 
 ---
 
-# 8 Integração com Ferramentas
+# 9 Integração com Ferramentas
 
-## 8.1 Extensão para o VS Code
+## 9.1 Extensão para o VS Code
 
 **Propósito.** A linha de comandos só mostra os erros depois de se gravar e correr o ficheiro. Num editor, quem escreve o plano vê logo o que está mal, onde está, e quanto volume cada sessão vai ter. A extensão (`liftplan/language/vscode-extension/`) dá ao VS Code:
 
 - **realce de sintaxe** das palavras reservadas, tipos, dias, unidades, texto e comentários;
-- **erros e avisos enquanto se escreve**: erros de sintaxe, erros semânticos (Tabela 5) e o código morto (Secção 6.2), sublinhados no sítio certo e listados no painel *Problems*. O código morto aparece como aviso e esbatido;
+- **erros e avisos enquanto se escreve**: erros de sintaxe, erros semânticos (Tabela 5) e o código morto (Secção 7.2), sublinhados no sítio certo e listados no painel *Problems*. O código morto aparece como aviso e esbatido;
 - **a estrutura do programa** no painel *Outline*: programa, rotinas, semanas, dias e sessões, e ainda as variáveis globais e os exercícios;
-- **o volume de cada sessão** por cima dela (`Volume: 1800 to 5060 kg`), vindo da análise da Secção 6.1.
+- **o volume de cada sessão** por cima dela (`Volume: 1800 to 5060 kg`), vindo da análise da Secção 7.1.
 
 **Abordagem.** A extensão parte do modelo dado nas aulas, sem *Language Server*, e tem duas partes:
 
