@@ -192,7 +192,7 @@ program MyGymPlan {
     var squat : float = 70.0;
 
     exercise BenchPress     { category: "chest", equipment: "barbell" }
-    exercise InclineDbPress { category: "chest", equipment: "dumbbells" }
+    exercise InclineDumbbellPress { category: "chest", equipment: "dumbbells" }
     exercise TricepPushdown { category: "arms", equipment: "cable" }
     exercise LatPulldown    { category: "back", equipment: "machine" }
     exercise SeatedRow      { category: "back", equipment: "cable" }
@@ -212,7 +212,7 @@ program MyGymPlan {
                         bench = bench + 2.5;
                     }
                     rest 2 min;
-                    do InclineDbPress sets 3 reps 10 load 20.0 kg;
+                    do InclineDumbbellPress sets 3 reps 10 load 20.0 kg;
                     rest 90 s;
                     do TricepPushdown sets 3 reps 12 load 25.0 kg;
                 }
@@ -252,7 +252,7 @@ program MyGymPlan {
                         bench = bench + 2.5;
                     }
                     rest 2 min;
-                    do InclineDbPress sets 3 reps 10 load 22.0 kg;
+                    do InclineDumbbellPress sets 3 reps 10 load 22.0 kg;
                     rest 90 s;
                     do TricepPushdown sets 3 reps 12 load 25.0 kg;
                 }
@@ -776,23 +776,27 @@ Como a LiftPlan é estruturada (não há saltos) e todos os ciclos têm contagem
 
 - **Datas.** `--start` indica a semana 1 (se não for segunda-feira, passa para a segunda-feira seguinte). A sessão da semana `w` no dia `d` fica em `início + 7(w − 1) + d` dias. As rotinas sucedem-se: uma rotina começa na segunda-feira a seguir à última semana da anterior. É a ordem do calendário do CFG (`liftplan/calendar.py`).
 - **Eventos.** Por omissão, de dia inteiro. Com `--time 18:00 --duration 75`, ficam com hora, e as sessões do mesmo dia ficam seguidas. O `UID` de cada evento é estável (programa, rotina, semana, dia, sessão), por isso importar de novo atualiza os eventos em vez de os duplicar.
-- **Ficha de treino.** A descrição escreve cada instrução por palavras e usa os valores da análise de volume (Secção 6.1). Um valor conhecido aparece como número (`BenchPress: 4 x 8 @ 60 kg, RPE 8`). Um valor que muda aparece com o seu intervalo (`BenchPress: 4 x 8 @ bench (60-62.5 kg)`, na semana 2). As condições ficam como instruções para o atleta (`If last_rpe <= 7.0:` / `Otherwise:`). Os ciclos ficam como rondas (`Circuit, 3 rounds:`). Um ramo que nunca corre (condição sempre falsa, `repeat 0 times`) não aparece. O cabeçalho mostra o intervalo de volume da sessão.
+- **Título.** O nome da sessão e a semana (`Legs & Shoulders (week 1)`). O nome da rotina só aparece quando o programa tem várias.
+- **Ficha de treino.** A descrição é escrita como indicações para quem treina, e não como código. Usa os valores da análise de volume (Secção 6.1):
+  - Os nomes dos exercícios ficam separados em palavras (`InclineDumbbellPress` → `Incline Dumbbell Press`). Uma prescrição fica `Bench Press: 4 × 8 @ 60 kg (RPE 8)`, ou `Crunch: 20 reps` quando há uma só série.
+  - Um valor conhecido aparece como número. Um valor que muda aparece como intervalo, sem o nome da variável (`Bench Press: 4 × 8 @ 60–62.5 kg`, na semana 2).
+  - As regras do programa ficam como frases. As condições sobre `last_rpe` e `fatigue` ficam por palavras (`If the last set was RPE 7 or less:`, `If fatigue is above 7 ...`). Uma variável usada como carga é "o teu peso" (`add 2.5 kg to your bench weight (now 62.5 kg)`). Uma regra de uma só linha fica numa linha.
+  - Os ciclos ficam como rondas (`Circuit, 3 rounds:`, `Repeat 3 times:`). Um ramo que nunca corre (condição sempre falsa, `repeat 0 times`) não aparece.
+  - No fim vem o volume da sessão (`Total volume: 7,136 kg`), ou o total de repetições se a sessão for só de peso corporal.
 
 ```text
-MyGymPlan: Gym, week 1, Friday
-Volume: 7136 kg
-
-Squat: 4 x 8 @ 70 kg, RPE 8
-If last_rpe <= 7.0:
-    squat = squat + 5.0  [75]
+Squat: 4 × 8 @ 70 kg (RPE 8)
+If the last set was RPE 7 or less: add 5 kg to your squat weight (now 75 kg)
 Rest 2 min
-LegPress: 3 x 12 @ 120 kg
+Leg Press: 3 × 12 @ 120 kg
 Rest 90 s
-ShoulderPress: 3 x 10 @ 16 kg
+Shoulder Press: 3 × 10 @ 16 kg
 Circuit, 3 rounds:
-    Crunch: 1 x 20
-    LegRaise: 1 x 12
-    Rest 1 min
+   Crunch: 20 reps
+   Leg Raise: 12 reps
+   Rest 1 min
+
+Total volume: 7,136 kg
 ```
 
 *Listagem 8: Descrição do evento "Legs & Shoulders" da semana 1 (`examples/gym_split.lp`).*
@@ -803,7 +807,7 @@ Circuit, 3 rounds:
 2. tem a mesma árvore sintática que o original, comparada pela ordem de execução: declarações e sessões pela ordem do calendário, com rotina, semana, dia, nome e bloco, e ainda o catálogo de exercícios;
 3. tem os mesmos intervalos de volume por sessão.
 
-A ficha de treino tem testes próprios (o texto exato de uma sessão, ramos mortos omitidos, ciclos como rondas), e o ficheiro é validado contra o formato: linhas com CRLF e no máximo 75 octetos (dobradas sem partir caracteres UTF-8), texto escapado, `UID` únicos e as propriedades obrigatórias em cada evento.
+A ficha de treino tem testes próprios (o texto exato de uma sessão, regras escritas como indicações, ramos mortos omitidos, ciclos como rondas), e o ficheiro é validado contra o formato: linhas com CRLF e no máximo 75 octetos (dobradas sem partir caracteres UTF-8), texto escapado, `UID` únicos e as propriedades obrigatórias em cada evento.
 
 **Limitações.**
 

@@ -4,7 +4,7 @@ program MyGymPlan {
     var squat : float = 70.0;
 
     exercise BenchPress     { category: "chest", equipment: "barbell" }
-    exercise InclineDbPress { category: "chest", equipment: "dumbbells" }
+    exercise InclineDumbbellPress { category: "chest", equipment: "dumbbells" }
     exercise TricepPushdown { category: "arms", equipment: "cable" }
     exercise LatPulldown    { category: "back", equipment: "machine" }
     exercise SeatedRow      { category: "back", equipment: "cable" }
@@ -24,7 +24,7 @@ program MyGymPlan {
                         bench = bench + 2.5;
                     }
                     rest 2 min;
-                    do InclineDbPress sets 3 reps 10 load 20.0 kg;
+                    do InclineDumbbellPress sets 3 reps 10 load 20.0 kg;
                     rest 90 s;
                     do TricepPushdown sets 3 reps 12 load 25.0 kg;
                 }
@@ -64,7 +64,7 @@ program MyGymPlan {
                         bench = bench + 2.5;
                     }
                     rest 2 min;
-                    do InclineDbPress sets 3 reps 10 load 22.0 kg;
+                    do InclineDumbbellPress sets 3 reps 10 load 22.0 kg;
                     rest 90 s;
                     do TricepPushdown sets 3 reps 12 load 25.0 kg;
                 }
