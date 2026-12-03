@@ -16,7 +16,7 @@ import re
 from collections import namedtuple
 from datetime import datetime, timedelta, timezone
 
-from .training_sheet import Recorder, Sheet, thousands, words
+from .training_sheet import TrainingSheet, thousands, words
 
 PRODID = "-//LiftPlan//LiftPlan export//EN"
 
@@ -108,9 +108,9 @@ def slug(text):
     return re.sub(r"[^A-Za-z0-9]+", "-", text).strip("-").lower() or "x"
 
 
-def describe(sheet, session, volume):
+def describe(lines, session, volume):
     """The event description: the training sheet plus the session's total."""
-    text = "\n".join(sheet.lines(session.block.children)) or "No exercises"
+    text = "\n".join(lines) or "No exercises"
     if any(session.block.find_data("load")):
         text += f"\n\nTotal volume: {thousands(volume, ' kg')}"
     elif any(session.block.find_data("perform")):
@@ -131,9 +131,8 @@ def to_ics(source, tree, start, at=None, duration=60, stamp=None):
     start = first_monday(start)
     stamp = (stamp or datetime.now(timezone.utc)).strftime("%Y%m%dT%H%M%SZ")
 
-    recorder = Recorder()
-    report = recorder.run(tree)
-    sheet = Sheet(source, recorder.seen, tree)
+    sheet = TrainingSheet(source, tree)
+    report = sheet.run(tree)
     # only mention the routine in the title when there's more than one
     several_routines = len({s.routine for s in report.sessions}) > 1
 
@@ -158,7 +157,7 @@ def to_ics(source, tree, start, at=None, duration=60, stamp=None):
 
     next_free_time = {}         # date -> when the next session that day can start
     dates = session_dates(tree, start)
-    for (index, session, date), result in zip(dates, report.sessions):
+    for (index, session, date), result, sheet_lines in zip(dates, report.sessions, sheet.sessions):
         # the same session always gets the same UID, so importing again
         # updates the event instead of adding a copy
         uid = (f"{slug(program)}-r{index}-{slug(session.routine)}-w{session.week}"
@@ -181,7 +180,7 @@ def to_ics(source, tree, start, at=None, duration=60, stamp=None):
             lines.append(f"DTEND:{end:%Y%m%dT%H%M%S}")
 
         lines += [f"SUMMARY:{escape(title)}",
-                  f"DESCRIPTION:{escape(describe(sheet, session, result.volume))}",
+                  f"DESCRIPTION:{escape(describe(sheet_lines, session, result.volume))}",
                   "CATEGORIES:LiftPlan",
                   f"X-LIFTPLAN-ROUTINE;INDEX={index}:{escape(session.routine)}",
                   f"X-LIFTPLAN-SESSION:{escape(session.name)}",

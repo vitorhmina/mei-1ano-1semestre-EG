@@ -130,11 +130,24 @@ def test_a_routine_starts_after_the_previous_one():
 
 
 # ---- the training sheet -----------------------------------------------------
-def test_every_prescription_is_on_the_sheet_with_known_values():
+def test_a_session_with_no_decisions_is_a_plain_list():
+    sheet = events(export(example("gym_split.lp")))[1]["DESCRIPTION"]
+    assert sheet.splitlines() == [
+        "Lat Pulldown: 4 × 10 @ 50 kg",
+        "Rest 90 s",
+        "Seated Row: 3 × 10 @ 45 kg",
+        "Rest 90 s",
+        "Bicep Curl: 3 × 12 @ 12 kg",
+        "",
+        "Total volume: 3,782 kg",
+    ]
+
+
+def test_rpe_is_explained_and_a_rule_is_a_note():
     sheet = events(export(example("gym_split.lp")))[0]["DESCRIPTION"]
     assert sheet.splitlines() == [
-        "Bench Press: 4 × 8 @ 60 kg (RPE 8)",
-        "If the last set was RPE 7 or less: add 2.5 kg to your bench weight (now 62.5 kg)",
+        "Bench Press: 4 × 8 @ 60 kg (leave about 2 reps in the tank)",
+        "If the last set felt easy (3 or more reps left): add 2.5 kg to your bench weight",
         "Rest 2 min",
         "Incline Dumbbell Press: 3 × 10 @ 20 kg",
         "Rest 90 s",
@@ -144,32 +157,50 @@ def test_every_prescription_is_on_the_sheet_with_known_values():
     ]
 
 
-def test_a_weight_that_may_have_gone_up_shows_its_range():
+def test_a_weight_that_may_have_gone_up_says_so():
     sheet = events(export(example("gym_split.lp")))[3]["DESCRIPTION"].splitlines()
-    assert "Bench Press: 4 × 8 @ 60–62.5 kg (RPE 8)" in sheet
-    assert sheet[-1] == "Total volume: 3,480–3,560 kg"
+    assert sheet[0] == ("Bench Press: 4 × 8 @ 60 kg "
+                        "(62.5 kg if you went up last time; leave about 2 reps in the tank)")
+    assert sheet[-1] == "Total volume: 3,480 kg"     # on an ordinary day
 
 
-def test_rules_read_as_directions():
-    assert description(example("leg_day.lp")).splitlines()[:12] == [
-        "Squat weight: 100 kg",
-        "If fatigue is above 7 and the last set was RPE 9 or more:",
-        "   Feeling tired: yes",
-        "   Squat weight: 80 kg",
-        "Repeat 3 times:",
-        "   Squat: 8 reps @ 70–105 kg (RPE 8)",
-        "   If the last set was more than RPE 9:",
-        "      Take 5 kg off your squat weight (now 65–100 kg)",
-        "   Otherwise:",
-        "      Add 2.5 kg to your squat weight (now 72.5–107.5 kg)",
-        "   Rest 2 min",
-        "If not feeling tired:",
+def test_decisions_on_the_day_read_like_a_coach():
+    assert description(example("leg_day.lp")).splitlines() == [
+        "If you're feeling tired today (more than 7 out of 10): "
+        "use 80 kg as your squat weight instead",
+        "Squat: 3 × 8 @ 100, 102.5 and 105 kg, 2 min rest between sets "
+        "(leave about 2 reps in the tank)",
+        "   If a set was too hard (you couldn't have done another rep), "
+        "take 5 kg off your squat weight for the next set instead",
+        "If you're feeling tired today (more than 7 out of 10), skip these:",
+        "   Walking Lunge: 10 reps @ 10 kg",
+        "   Calf Raise: 2 × 15 @ 40 kg, 30 s rest between sets",
+        "   Walking Lunge: 10 reps @ 10 kg",
+        "   Calf Raise: 2 × 15 @ 40 kg, 30 s rest between sets",
     ]
 
 
-def test_loops_are_kept_as_rounds():
-    assert description(one_session("circuit rounds 2 { do Squat sets 1 reps 5 load 100 lb; rest 1 min; }")) == \
-        "Circuit, 2 rounds:\n   Squat: 5 reps @ 100 lb\n   Rest 1 min"
+def test_loops_are_written_out_round_by_round():
+    body = "circuit rounds 2 { do Squat sets 1 reps 5; rest 1 min; do Squat sets 1 reps 3; }"
+    assert description(one_session(body)) == \
+        "Squat: 5 reps\nRest 1 min\nSquat: 3 reps\nSquat: 5 reps\nRest 1 min\nSquat: 3 reps"
+
+
+def test_identical_sets_in_a_row_are_written_once():
+    body = "circuit rounds 2 { do Squat sets 1 reps 5 load 100 lb; rest 1 min; }"
+    assert description(one_session(body)) == "Squat: 2 × 5 @ 100 lb, 1 min rest between sets"
+
+
+def test_each_round_shows_its_own_weight():
+    body = "var w : float = 50.0; repeat 2 times { do Squat sets 1 reps 5 load w; w = w + 10.0; }"
+    assert description(one_session(body)) == "Squat: 5 reps @ 50 kg\nSquat: 5 reps @ 60 kg"
+
+
+def test_two_different_workouts_on_the_day():
+    body = "if (fatigue > 7) { do Squat sets 3 reps 5; } else { do Squat sets 5 reps 5; }"
+    assert description(one_session(body)) == (
+        "If you're not feeling tired today (7 or less out of 10):\n   Squat: 5 × 5\n"
+        "Otherwise:\n   Squat: 3 × 5")
 
 
 def test_branches_that_never_run_are_left_out():

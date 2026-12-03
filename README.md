@@ -823,7 +823,7 @@ Como a LiftPlan é estruturada (não há saltos) e todos os ciclos têm contagem
 
 **Pressupostos.** Os valores predefinidos são desconhecidos antes do treino, mas limitados: `last_rpe` em [1, 10] (a escala de RPE) e `fatigue` em [0, 10]. Podem mudar a cada leitura. O programa já passou na verificação semântica (Capítulo 3).
 
-**Resultados.** No programa `MyGymPlan` (`examples/gym_split.lp`), o volume garantido não contava as séries de supino e de agachamento, porque as cargas são variáveis. A análise sabe que na semana 1 `bench_weight` vale 60.0 e `squat_weight` 70.0, por isso essas sessões ficam com um valor exato ("Chest & Triceps": `1500 + 4*8*60.0` = **3420.0**). Depois do `if`, cada carga pode ter subido ou não, e na semana 2 a série vale `4*8*[60.0, 62.5]`: a sessão fica em **[3480.0, 3560.0]**, e a de pernas em `5256 + 4*8*[70.0, 75.0]` = **[7496.0, 7656.0]**. No exemplo `leg_day.lp`, a carga do agachamento muda dentro de um `repeat` consoante o `last_rpe`, e há um `circuit` dentro de um `if` sem `else` (só se faz quando `feeling_tired` é falso). O resultado, **[1800.0, 5060.0]**, é exato: o mínimo é o caminho cansado, com a carga a descer (`8 * (80 + 75 + 70)`), e o máximo o caminho normal, com a carga a subir e o circuito (`8 * (100 + 102.5 + 105) + 2600`).
+**Resultados.** No programa `MyGymPlan` (`examples/gym_split.lp`), o volume garantido não contava as séries de supino e de agachamento, porque as cargas são variáveis. A análise sabe que na semana 1 `bench_weight` vale 60.0 e `squat_weight` 70.0, por isso essas sessões ficam com um valor exato ("Chest & Triceps": `1500 + 4*8*60.0` = **3420.0**). Depois do `if`, cada carga pode ter subido ou não, e na semana 2 a série vale `4*8*[60.0, 62.5]`: a sessão fica em **[3480.0, 3560.0]**, e a de pernas em `5256 + 4*8*[70.0, 75.0]` = **[7496.0, 7656.0]**. No exemplo `leg_day.lp`, a carga do agachamento muda dentro de um `repeat` consoante o `last_rpe`, e há um `circuit` dentro de um `if` sem `else` (só se faz quando o atleta não está cansado, `tired` falso). O resultado, **[1800.0, 5060.0]**, é exato: o mínimo é o caminho cansado, com a carga a descer (`8 * (80 + 75 + 70)`), e o máximo o caminho normal, com a carga a subir e o circuito (`8 * (100 + 102.5 + 105) + 2600`).
 
 **Evidência.** Além de testes com valores calculados à mão, `tests/test_volume_range.py` corre o mesmo interpretador com valores concretos aleatórios de `last_rpe` e `fatigue` (300 execuções por exemplo, cada uma um só caminho) e verifica que o volume de cada execução fica sempre dentro do intervalo calculado.
 
@@ -909,29 +909,41 @@ Como a análise segue o calendário, também apanha casos que dependem da ordem:
 - **Datas.** `--start` indica a semana 1 (se não for segunda-feira, passa para a segunda-feira seguinte). A sessão da semana `w` no dia `d` fica em `início + 7(w − 1) + d` dias. As rotinas sucedem-se: uma rotina começa na segunda-feira a seguir à última semana da anterior. É a mesma ordem do calendário que o CFG usa.
 - **Eventos.** Por omissão, de dia inteiro. Com `--time 18:00 --duration 75`, ficam com hora, e as sessões do mesmo dia ficam seguidas. O `UID` de cada evento é estável (programa, rotina, semana, dia, sessão), por isso importar de novo atualiza os eventos em vez de os duplicar.
 - **Título.** O nome da sessão e a semana (`Legs & Shoulders (week 1)`). O nome da rotina só aparece quando o programa tem várias.
-- **Ficha de treino.** A descrição é escrita como indicações para quem treina, e não como código. Usa os valores da análise de volume (Secção 6.1):
-  - Os nomes dos exercícios ficam separados em palavras (`InclineDumbbellPress` → `Incline Dumbbell Press`). Uma prescrição fica `Bench Press: 4 × 8 @ 60 kg (RPE 8)`, ou `Crunch: 20 reps` quando há uma só série.
-  - Um valor conhecido aparece como número. Um valor que muda aparece como intervalo, sem o nome da variável (`Bench Press: 4 × 8 @ 60–62.5 kg`, na semana 2).
-  - As regras do programa ficam como frases. As condições sobre `last_rpe` e `fatigue` ficam por palavras (`If the last set was RPE 7 or less:`, `If fatigue is above 7 ...`). Uma variável usada como carga aparece como o peso do atleta: `bench_weight = bench_weight + 2.5` fica `add 2.5 kg to your bench weight (now 62.5 kg)`. Uma regra de uma só linha fica numa linha.
-  - Os ciclos ficam como rondas (`Circuit, 3 rounds:`, `Repeat 3 times:`). Um ramo que nunca corre (condição sempre falsa, `repeat 0 times`) não aparece.
-  - No fim vem o volume da sessão (`Total volume: 7,136 kg`), ou o total de repetições se a sessão for só de peso corporal.
+- **Ficha de treino.** Quem treina não é um computador: quer uma lista de exercícios para seguir, não condições e ciclos para processar. A descrição é escrita como um treinador a escreveria (`liftplan/calendar_export/training_sheet.py`):
+  - **Os números são os de um dia normal**: o atleta sente-se bem (cansaço 5 em 10) e cada série corre como planeado (o RPE pedido, ou 8). O programa é executado com esses valores, reutilizando a análise de volume da Secção 6.1, e cada exercício e descanso é escrito à medida que corre. As variáveis dão lugar aos números que guardam, e os ciclos são escritos série a série, cada uma com o seu peso.
+  - **As decisões do dia ficam como notas** sobre o que fazer de diferente. Só o atleta sabe, no dia, como se sente (`fatigue`) e como correu uma série (`last_rpe`), por isso um `if` sobre esses valores segue o caminho do dia normal, e o outro caminho fica como nota: `If you're feeling tired today (more than 7 out of 10), skip these:`. Uma variável `bool` definida a partir deles (`var tired : bool = fatigue > 7;`) é escrita como essa condição.
+  - **Sem jargão**: o RPE é explicado pelas repetições que ficam por fazer (`leave about 2 reps in the tank`; `the last set felt easy (3 or more reps left)`), e o cansaço como uma nota de 0 a 10.
+  - **Séries iguais seguidas ficam numa linha**: `Calf Raise: 2 × 15 @ 40 kg, 30 s rest between sets`. Um ciclo de uma só série com uma nota lá dentro fica como séries de um exercício, com a nota sobre o que fazer depois de cada série.
+  - Um `if` que vai sempre pelo mesmo lado dá lugar ao ramo que corre; um ramo que nunca corre (e um `repeat 0 times`) não aparece.
+  - Um peso que uma nota anterior pode ter mudado diz isso: `Bench Press: 4 × 8 @ 60 kg (62.5 kg if you went up last time; ...)`, na semana 2. O intervalo vem da análise de volume normal.
+  - No fim vem o volume da sessão num dia normal (`Total volume: 3,782 kg`), ou o total de repetições se a sessão for só de peso corporal.
 
 ```text
-Squat: 4 × 8 @ 70 kg (RPE 8)
-If the last set was RPE 7 or less: add 5 kg to your squat weight (now 75 kg)
-Rest 2 min
-Leg Press: 3 × 12 @ 120 kg
+Lat Pulldown: 4 × 10 @ 50 kg
 Rest 90 s
-Shoulder Press: 3 × 10 @ 16 kg
-Circuit, 3 rounds:
-   Crunch: 20 reps
-   Leg Raise: 12 reps
-   Rest 1 min
+Seated Row: 3 × 10 @ 45 kg
+Rest 90 s
+Bicep Curl: 3 × 12 @ 12 kg
 
-Total volume: 7,136 kg
+Total volume: 3,782 kg
 ```
 
-*Listagem 8: Descrição do evento "Legs & Shoulders" da semana 1 (`examples/gym_split.lp`).*
+*Listagem 8: Descrição do evento "Back & Biceps" da semana 1 (`examples/gym_split.lp`), uma sessão sem decisões.*
+
+```text
+If you're feeling tired today (more than 7 out of 10): use 80 kg as your squat weight instead
+Squat: 3 × 8 @ 100, 102.5 and 105 kg, 2 min rest between sets (leave about 2 reps in the tank)
+   If a set was too hard (you couldn't have done another rep), take 5 kg off your squat weight for the next set instead
+If you're feeling tired today (more than 7 out of 10), skip these:
+   Walking Lunge: 10 reps @ 10 kg
+   Calf Raise: 2 × 15 @ 40 kg, 30 s rest between sets
+   Walking Lunge: 10 reps @ 10 kg
+   Calf Raise: 2 × 15 @ 40 kg, 30 s rest between sets
+
+Total volume: 5,060 kg
+```
+
+*Listagem 9: Descrição do evento "Leg Day" (`examples/leg_day.lp`), com decisões que o atleta toma no dia.*
 
 **Evidência de que o significado se mantém.** Além da ficha legível, o calendário guarda o próprio programa em propriedades `X-LIFTPLAN-*`, que o RFC 5545 permite e que as aplicações ignoram: o nome do programa, a data de início, as declarações globais e de exercícios (com a sua posição entre as rotinas) e, em cada evento, a rotina, o nome da sessão e o código da sessão. A função inversa, `from_ics` (comando `from-ics`), reconstrói um programa LiftPlan a partir do calendário. A **semana e o dia de cada sessão vêm da data do evento**, e não de uma cópia, por isso a reconstrução também verifica as datas. Os testes (`tests/test_calendar_export.py`) mostram, para todos os exemplos, com eventos de dia inteiro e com hora:
 
@@ -939,7 +951,7 @@ Total volume: 7,136 kg
 2. tem a mesma árvore sintática que o original, comparada pela ordem de execução: declarações e sessões pela ordem do calendário, com rotina, semana, dia, nome e bloco, e ainda o catálogo de exercícios;
 3. tem os mesmos intervalos de volume por sessão.
 
-A ficha de treino tem testes próprios (o texto exato de uma sessão, regras escritas como indicações, ramos mortos omitidos, ciclos como rondas), e o ficheiro é validado contra o formato: linhas com CRLF e no máximo 75 octetos (dobradas sem partir caracteres UTF-8), texto escapado, `UID` únicos e as propriedades obrigatórias em cada evento.
+A ficha de treino tem testes próprios (o texto exato das sessões das Listagens 8 e 9, ramos mortos omitidos, ciclos escritos série a série, séries iguais numa linha e as duas formas de uma escolha entre exercícios), e o ficheiro é validado contra o formato: linhas com CRLF e no máximo 75 octetos (dobradas sem partir caracteres UTF-8), texto escapado, `UID` únicos e as propriedades obrigatórias em cada evento.
 
 **Limitações.**
 

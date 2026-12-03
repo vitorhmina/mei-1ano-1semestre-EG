@@ -112,7 +112,7 @@ def test_global_declarations_run_before_the_first_session():
     (first,) = [e.dst for e in graph.edges if e.src == graph.start]
     block = graph.nodes[first]
     assert block.kind == "block" and block.session is None
-    assert [st.data for st in block.stmts] == ["const_decl", "var_decl"]
+    assert [st.data for st in block.stmts] == ["const_decl"]
     assert [e.dst for e in graph.succ(first)] == [graph.sessions[0].entry]
 
 
