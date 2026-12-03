@@ -22,6 +22,11 @@ Legenda: ⭐ escolhido (a fazer) · *(opcional)* só se houver tempo
 **Implementação**
 - [x] Organizar em pacote `liftplan/` (subpacotes `language`, `flow_graph`, `analysis`, `calendar_export`), `.gitignore`
 - [ ] ⭐ AST próprio (dataclasses criadas por um `Transformer` do Lark) usado por todas as ferramentas, com tipos e símbolos resolvidos
+  - [x] Etapa 1: `liftplan/language/ast.py`, `Transformer` e pretty-printer (`format`), com testes de ida e volta
+  - [ ] Etapa 2: verificação semântica sobre o AST (tipos e declarações)
+  - [ ] Etapa 3: CFG, fluxo de dados e análises sobre o AST
+  - [ ] Etapa 4: ficha de treino, `.ics` e editor sobre o AST
+  - [ ] Etapa 5: secção do relatório com o diagrama da arquitetura
 - [x] Erros de sintaxe legíveis no CLI (ficheiro:linha:coluna + contexto, sem traceback do Lark)
 - [ ] ⭐ Erros semânticos também com coluna
 - [ ] ⭐ Testes `pytest`: um ficheiro válido/inválido por regra semântica (já existem testes para `examples/`)

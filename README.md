@@ -102,6 +102,12 @@ python -m liftplan from-ics out/gym_split.ics          # reconstrói o programa 
 
 No Google Calendar: *Definições → Importar e exportar → Importar*, e escolher o ficheiro `.ics`.
 
+O programa reescrito a partir da árvore de sintaxe abstrata (AST), com a disposição normal (os comentários perdem-se):
+
+```bash
+python -m liftplan format examples/leg_day.lp
+```
+
 Extensão para o VS Code, com realce de sintaxe, erros e avisos enquanto se escreve, a estrutura do programa e o volume de cada sessão (Secção 8.1). Requer Node.js:
 
 ```bash
@@ -123,6 +129,7 @@ liftplan/                   pacote Python
   language/                 a linguagem (Parte I)
     grammar.lark            gramática (Lark, LALR)
     parser.py               analisador sintático gerado pelo Lark a partir da gramática
+    ast.py                  árvore de sintaxe abstrata (AST): construída da árvore do Lark e escrita de volta como código
     checker.py              análise semântica (gramática de atributos) e volume garantido
     vscode-extension/       extensão para o VS Code (TypeScript e gramática TextMate)
   flow_graph/               grafos do programa (representação intermédia)

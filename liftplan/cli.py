@@ -7,6 +7,7 @@
     analyze    both analyses, one after the other
     export     calendar file (.ics) for Google Calendar, Outlook, ...
     from-ics   rebuild the program from an exported calendar
+    format     the program laid out the standard way (through the AST)
     editor     JSON for the VS Code extension (program text on stdin)
 """
 import argparse
@@ -137,6 +138,27 @@ def cmd_from_ics(args):
         sys.stdout.write(source)
 
 
+def cmd_format(args):
+    from .language.ast import parse, pretty
+    try:
+        with open(args.file, encoding="utf-8") as f:
+            source = f.read()
+    except OSError as e:
+        print(f"{args.file}: cannot read file ({e.strerror})", file=sys.stderr)
+        raise Failed
+    try:
+        text = pretty(parse(source))
+    except UnexpectedInput as e:
+        print(f"{args.file}:{e.line}:{e.column}: syntax error\n{e.get_context(source)}", end="")
+        raise Failed
+    if args.output:
+        with open(args.output, "w", encoding="utf-8") as f:
+            f.write(text)
+        print(f"formatted program written to {args.output} (comments are not kept)")
+    else:
+        sys.stdout.write(text)
+
+
 def cmd_editor(args):
     from .editor import main as editor_main
     editor_main()
@@ -193,6 +215,11 @@ def main(argv=None):
     p.add_argument("file", help="calendar made by 'export' (.ics)")
     p.add_argument("-o", "--output", help="output .lp file (default: stdout)")
     p.set_defaults(run=cmd_from_ics)
+
+    p = sub.add_parser("format", help="the program laid out the standard way (comments are dropped)")
+    p.add_argument("file", help="LiftPlan program (.lp)")
+    p.add_argument("-o", "--output", help="output .lp file (default: stdout)")
+    p.set_defaults(run=cmd_format)
 
     p = sub.add_parser("editor", help="JSON for the VS Code extension (program on stdin)")
     p.set_defaults(run=cmd_editor)
