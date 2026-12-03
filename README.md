@@ -108,6 +108,12 @@ O programa reescrito a partir da árvore de sintaxe abstrata (AST), com a dispos
 python -m liftplan format examples/leg_day.lp
 ```
 
+A própria AST pode ser desenhada (com o Graphviz), toda ou só uma sessão:
+
+```bash
+python -m liftplan ast examples/leg_day.lp --session "Leg Day" -o out/leg_day_ast.png
+```
+
 Extensão para o VS Code, com realce de sintaxe, erros e avisos enquanto se escreve, a estrutura do programa e o volume de cada sessão (Secção 8.1). Requer Node.js:
 
 ```bash
@@ -130,6 +136,7 @@ liftplan/                   pacote Python
     grammar.lark            gramática (Lark, LALR)
     parser.py               analisador sintático gerado pelo Lark a partir da gramática
     ast.py                  árvore de sintaxe abstrata (AST): construída da árvore do Lark e escrita de volta como código
+    ast_graph.py            desenho da AST (DOT)
     checker.py              análise semântica (gramática de atributos) e volume garantido
     vscode-extension/       extensão para o VS Code (TypeScript e gramática TextMate)
   flow_graph/               grafos do programa (representação intermédia)

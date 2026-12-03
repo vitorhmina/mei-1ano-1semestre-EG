@@ -150,3 +150,18 @@ def test_the_format_command(tmp_path):
                     "-o", str(out)], cwd=EXAMPLES.parent, check=True, capture_output=True)
     original = parse((EXAMPLES / "leg_day.lp").read_text(encoding="utf-8"))
     assert parse(out.read_text(encoding="utf-8")) == original
+
+
+def test_the_ast_drawing():
+    from liftplan.language.ast_graph import find_session, to_dot
+    program = parse((EXAMPLES / "leg_day.lp").read_text(encoding="utf-8"))
+    dot = to_dot(find_session(program, "Leg Day"))
+    assert dot.startswith("digraph AST {")
+    assert r'label="Perform\nexercise: Squat"' in dot
+    assert '[label="cond"]' in dot and '[label="otherwise"]' in dot
+    assert "Pos" not in dot                              # positions aren't drawn
+    # one box per node, and every box but the root has exactly one arrow into it
+    boxes = dot.count("[label=") - dot.count("->")
+    assert dot.count("->") == boxes - 1
+    whole = to_dot(parse((EXAMPLES / "gym_split.lp").read_text(encoding="utf-8")))
+    assert "Program" in whole

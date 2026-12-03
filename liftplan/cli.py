@@ -7,6 +7,7 @@
     analyze    both analyses, one after the other
     export     calendar file (.ics) for Google Calendar, Outlook, ...
     from-ics   rebuild the program from an exported calendar
+    ast        abstract syntax tree (DOT, or SVG/PNG/PDF with Graphviz)
     format     the program laid out the standard way (through the AST)
     editor     JSON for the VS Code extension (program text on stdin)
 """
@@ -138,25 +139,49 @@ def cmd_from_ics(args):
         sys.stdout.write(source)
 
 
-def cmd_format(args):
-    from .language.ast import parse, pretty
+def read_ast(path):
+    """The AST of a file. Only the syntax has to be right: the AST of a
+    program with semantic errors can still be printed or drawn."""
+    from .language.ast import parse
     try:
-        with open(args.file, encoding="utf-8") as f:
+        with open(path, encoding="utf-8") as f:
             source = f.read()
     except OSError as e:
-        print(f"{args.file}: cannot read file ({e.strerror})", file=sys.stderr)
+        print(f"{path}: cannot read file ({e.strerror})", file=sys.stderr)
         raise Failed
     try:
-        text = pretty(parse(source))
+        return parse(source)
     except UnexpectedInput as e:
-        print(f"{args.file}:{e.line}:{e.column}: syntax error\n{e.get_context(source)}", end="")
+        print(f"{path}:{e.line}:{e.column}: syntax error\n{e.get_context(source)}", end="")
         raise Failed
+
+
+def cmd_format(args):
+    from .language.ast import pretty
+    text = pretty(read_ast(args.file))
     if args.output:
         with open(args.output, "w", encoding="utf-8") as f:
             f.write(text)
         print(f"formatted program written to {args.output} (comments are not kept)")
     else:
         sys.stdout.write(text)
+
+
+def cmd_ast(args):
+    from .language.ast_graph import find_session, to_dot
+    program = read_ast(args.file)
+    root = program
+    if args.session:
+        root = find_session(program, args.session)
+        if root is None:
+            print(f"{args.file}: no session called {args.session!r}", file=sys.stderr)
+            raise Failed
+    dot = to_dot(root)
+    if args.output:
+        write_graph(dot, args.output)
+        print(f"AST written to {args.output}")
+    else:
+        sys.stdout.write(dot)
 
 
 def cmd_editor(args):
@@ -215,6 +240,13 @@ def main(argv=None):
     p.add_argument("file", help="calendar made by 'export' (.ics)")
     p.add_argument("-o", "--output", help="output .lp file (default: stdout)")
     p.set_defaults(run=cmd_from_ics)
+
+    p = sub.add_parser("ast", help="the abstract syntax tree, as DOT or an image")
+    p.add_argument("file", help="LiftPlan program (.lp)")
+    p.add_argument("-o", "--output",
+                   help="output file: .dot, or .svg/.png/.pdf (needs Graphviz); default: DOT on stdout")
+    p.add_argument("--session", metavar="NAME", help="draw only this session (a whole program is wide)")
+    p.set_defaults(run=cmd_ast)
 
     p = sub.add_parser("format", help="the program laid out the standard way (comments are dropped)")
     p.add_argument("file", help="LiftPlan program (.lp)")
