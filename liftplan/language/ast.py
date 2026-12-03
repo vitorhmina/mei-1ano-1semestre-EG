@@ -21,7 +21,7 @@ Positions and the checker's notes don't count when two nodes are
 compared, so two programs are equal when they are written the same way,
 wherever they are in the file.
 """
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields, is_dataclass
 from typing import List, Optional, Union
 
 from lark import Token, Transformer, v_args
@@ -268,6 +268,42 @@ class Program:
     decls: List[Decl]
     pos: Optional[Pos] = _pos()
     name_pos: Optional[Pos] = _pos()
+    checked: bool = field(default=False, compare=False, repr=False)    # by the checker
+
+
+# ---- walking the tree -------------------------------------------------------
+
+def walk(node):
+    """The node and everything under it, parents before children, in the
+    order they're written."""
+    yield node
+    for f in fields(node):
+        if not f.compare:
+            continue                        # positions and the checker's notes
+        value = getattr(node, f.name)
+        if is_dataclass(value):
+            yield from walk(value)
+        elif isinstance(value, list):
+            for item in value:
+                yield from walk(item)
+
+
+def find_all(node, *kinds):
+    """Every node of these kinds under `node` (itself included)."""
+    return [n for n in walk(node) if isinstance(n, kinds)]
+
+
+WEEKDAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
+
+
+def sessions_in_order(routine):
+    """(week number, day name, Session) for each session of a routine, in
+    calendar order: weeks by number, days Monday to Sunday, and the sessions
+    of a day as they're written."""
+    for week in sorted(routine.weeks, key=lambda week: week.number):
+        for day in sorted(week.days, key=lambda day: WEEKDAYS.index(day.name)):
+            for session in day.sessions:
+                yield week.number, day.name, session
 
 
 # ---- from the Lark tree -----------------------------------------------------
@@ -518,6 +554,20 @@ def _statement(stmt, depth, out):
         _block(stmt.body, depth, out)
     else:
         raise TypeError(f"not a statement: {stmt!r}")
+
+
+def statement_text(stmt):
+    """One statement on one line, without the `;` (for the labels of the
+    control-flow graph). An if or loop gives only its first line."""
+    if isinstance(stmt, If):
+        return f"if ({expression(stmt.cond)})"
+    if isinstance(stmt, Repeat):
+        return f"repeat {expression(stmt.count)} times"
+    if isinstance(stmt, Circuit):
+        return f"circuit rounds {expression(stmt.rounds)}"
+    out = []
+    _statement(stmt, 0, out)
+    return out[0].rstrip(";")
 
 
 def pretty(program):

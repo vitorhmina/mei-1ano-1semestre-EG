@@ -131,8 +131,8 @@ def to_ics(source, tree, start, at=None, duration=60, stamp=None):
     start = first_monday(start)
     stamp = (stamp or datetime.now(timezone.utc)).strftime("%Y%m%dT%H%M%SZ")
 
-    sheet = TrainingSheet(source, tree)
-    report = sheet.run(tree)
+    sheet = TrainingSheet(tree)
+    report = sheet.run()
     # only mention the routine in the title when there's more than one
     several_routines = len({s.routine for s in report.sessions}) > 1
 

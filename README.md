@@ -837,7 +837,7 @@ Testes: `tests/test_exercises.py`.
 
 **Abordagem.** Interpretação abstrata com o domínio dos intervalos, feita como uma **análise de fluxo de dados para a frente sobre o CFG**, o grafo de fluxo de controlo que o comando `graph` desenha (`liftplan/analysis/dataflow.py`, com os valores e as regras em `liftplan/analysis/volume_range.py`). O CFG é o ponto de partida: os estados abstratos percorrem as suas arestas, desde o nó `start`, passando pelas sessões pela ordem do calendário (as arestas `calendar`), até ao nó `end`.
 
-Um estado diz o que se sabe num ponto do programa: o valor abstrato de cada variável e o volume feito até ali na sessão.
+Um estado diz o que se sabe num ponto do programa: o valor abstrato de cada variável e o volume feito até ali na sessão. As variáveis são identificadas pela sua declaração, através das ligações que a verificação semântica deixa na AST (Secção 3.5): uma variável local e uma global com o mesmo nome são variáveis diferentes.
 
 | Valor | Abstração |
 |---|---|
@@ -862,7 +862,7 @@ O volume de cada semana e do programa é a soma dos intervalos das sessões.
 
 **Resultados.** No programa `MyGymPlan` (`examples/gym_split.lp`), o volume garantido não contava as séries de supino e de agachamento, porque as cargas são variáveis. A análise sabe que na semana 1 `bench_weight` vale 60.0 e `squat_weight` 70.0, por isso essas sessões ficam com um valor exato ("Chest & Triceps": `1500 + 4*8*60.0` = **3420.0**). Depois do `if`, cada carga pode ter subido ou não, e na semana 2 a série vale `4*8*[60.0, 62.5]`: a sessão fica em **[3480.0, 3560.0]**, e a de pernas em `5256 + 4*8*[70.0, 75.0]` = **[7496.0, 7656.0]**. No exemplo `leg_day.lp`, a carga do agachamento muda dentro de um `repeat` consoante o `last_rpe`, e há um `circuit` dentro de um `if` sem `else` (só se faz quando o atleta não está cansado, `tired` falso). O resultado, **[1800.0, 5060.0]**, é exato: o mínimo é o caminho cansado, com a carga a descer (`8 * (80 + 75 + 70)`), e o máximo o caminho normal, com a carga a subir e o circuito (`8 * (100 + 102.5 + 105) + 2600`).
 
-**Evidência.** Além de testes com valores calculados à mão, `tests/test_volume_range.py` executa o programa com valores concretos aleatórios de `last_rpe` e `fatigue` (300 execuções por exemplo, cada uma um só caminho) e verifica que o volume de cada execução fica sempre dentro do intervalo calculado sobre o CFG. A ficha de treino (Secção 7.1) aplica as mesmas regras percorrendo a árvore, porque precisa de saber que instruções formam cada ramo e cada ciclo para os escrever como texto; `tests/test_dataflow.py` verifica que as duas formas dão os mesmos volumes, nos exemplos e em casos com `if`, ciclos encadeados, contagens em intervalo, *widening* e variáveis locais que escondem globais.
+**Evidência.** Além de testes com valores calculados à mão, `tests/test_volume_range.py` executa o programa com valores concretos aleatórios de `last_rpe` e `fatigue` (300 execuções por exemplo, cada uma um só caminho) e verifica que o volume de cada execução fica sempre dentro do intervalo calculado sobre o CFG. A ficha de treino (Secção 7.1) aplica as mesmas regras percorrendo a AST, porque precisa de saber que instruções formam cada ramo e cada ciclo para os escrever como texto; `tests/test_dataflow.py` verifica que as duas formas dão os mesmos volumes, nos exemplos e em casos com `if`, ciclos encadeados, contagens em intervalo, *widening* e variáveis locais que escondem globais.
 
 **Limitações.**
 

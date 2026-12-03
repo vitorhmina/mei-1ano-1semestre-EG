@@ -420,7 +420,21 @@ def check_program(program):
     sessions (guaranteed volume of each) and total."""
     checker = Checker()
     checker.visit(program)
+    program.checked = True
     return checker
+
+
+def elaborate(program):
+    """The checked AST, from source text, a Lark tree or an AST. The tools
+    after the checker (graph, analyses, export) start here: they need the
+    types and declarations the checker fills in. They only run on valid
+    programs, so the errors aren't looked at here."""
+    if isinstance(program, str):
+        program = parser.parse(program)
+    program = as_ast(program)
+    if not program.checked:
+        check_program(program)
+    return program
 
 
 def check_tree(tree):
