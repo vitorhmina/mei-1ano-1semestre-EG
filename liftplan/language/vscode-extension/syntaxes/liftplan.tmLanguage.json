@@ -1,0 +1,96 @@
+{
+  "scopeName": "source.liftplan",
+  "name": "LiftPlan",
+  "patterns": [
+    { "include": "#comment" },
+    { "include": "#string" },
+    { "include": "#declaration" },
+    { "include": "#keyword" },
+    { "include": "#quantity" },
+    { "include": "#literal" },
+    { "include": "#operator" },
+    { "include": "#name" }
+  ],
+  "repository": {
+    "comment": {
+      "name": "comment.line.double-slash.liftplan",
+      "match": "//.*$"
+    },
+    "string": {
+      "name": "string.quoted.double.liftplan",
+      "match": "\"[^\"\\n]*\""
+    },
+    "declaration": {
+      "patterns": [
+        {
+          "comment": "program, exercise and routine names",
+          "match": "\\b(program|exercise|routine)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+          "captures": {
+            "1": { "name": "storage.type.liftplan" },
+            "2": { "name": "entity.name.type.liftplan" }
+          }
+        },
+        {
+          "comment": "var x : float = ...",
+          "match": "\\b(var|const)\\s+([A-Za-z_][A-Za-z0-9_]*)\\s*(:)\\s*(int|float|bool|string)\\b",
+          "captures": {
+            "1": { "name": "storage.type.liftplan" },
+            "2": { "name": "variable.other.declaration.liftplan" },
+            "3": { "name": "punctuation.separator.liftplan" },
+            "4": { "name": "support.type.liftplan" }
+          }
+        },
+        {
+          "comment": "do Squat ...",
+          "match": "\\b(do)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+          "captures": {
+            "1": { "name": "keyword.other.liftplan" },
+            "2": { "name": "entity.name.type.liftplan" }
+          }
+        }
+      ]
+    },
+    "keyword": {
+      "patterns": [
+        { "name": "keyword.control.liftplan", "match": "\\b(if|else|repeat|times|circuit|rounds)\\b" },
+        { "name": "keyword.other.liftplan", "match": "\\b(week|session|sets|reps|load|rpe|rest)\\b" },
+        { "name": "storage.type.liftplan", "match": "\\b(var|const|program|exercise|routine)\\b" },
+        { "name": "support.type.liftplan", "match": "\\b(int|float|bool|string)\\b" },
+        { "name": "entity.name.tag.liftplan", "match": "\\b(monday|tuesday|wednesday|thursday|friday|saturday|sunday)\\b" },
+        { "name": "variable.language.liftplan", "match": "\\b(last_rpe|fatigue)\\b" },
+        { "name": "keyword.operator.logical.liftplan", "match": "\\b(and|or|not)\\b" }
+      ]
+    },
+    "quantity": {
+      "comment": "a number followed by its unit: 100.0 kg, 2 min",
+      "match": "\\b([0-9]+(?:\\.[0-9]+)?)\\s*(kg|lb|s|min)\\b",
+      "captures": {
+        "1": { "name": "constant.numeric.liftplan" },
+        "2": { "name": "keyword.other.unit.liftplan" }
+      }
+    },
+    "literal": {
+      "patterns": [
+        { "name": "constant.language.boolean.liftplan", "match": "\\b(true|false)\\b" },
+        { "name": "constant.numeric.liftplan", "match": "\\b[0-9]+(?:\\.[0-9]+)?\\b" }
+      ]
+    },
+    "operator": {
+      "patterns": [
+        { "name": "keyword.operator.comparison.liftplan", "match": "==|!=|<=|>=|<|>" },
+        { "name": "keyword.operator.assignment.liftplan", "match": "=" },
+        { "name": "keyword.operator.arithmetic.liftplan", "match": "[-+*/]" }
+      ]
+    },
+    "name": {
+      "patterns": [
+        {
+          "comment": "attribute keys inside an exercise: category: \"legs\"",
+          "match": "\\b([A-Za-z_][A-Za-z0-9_]*)\\s*(?=:)",
+          "captures": { "1": { "name": "variable.other.property.liftplan" } }
+        },
+        { "name": "variable.other.liftplan", "match": "\\b[A-Za-z_][A-Za-z0-9_]*\\b" }
+      ]
+    }
+  }
+}
