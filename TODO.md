@@ -75,7 +75,7 @@ Legenda: ⭐ escolhido (a fazer) · *(opcional)* só se houver tempo
 
 - [x] CLI base: `python -m liftplan check ficheiro.lp`
 - [x] Comando `graph` (ou `cfg`): `python -m liftplan graph ficheiro.lp -o out/x.dot`
-- [x] Comando `analyze` (intervalo de volume)
+- [x] Comandos `volume`, `dead-code` e `analyze` (as duas análises)
 - [x] Comandos `export` e `from-ics` (calendário)
 - [ ] *(opcional)* Comando `transform` se houver outra transformação
 - [x] Renderização automática do CFG para SVG/PNG/PDF (`-o x.svg`; encontra o Graphviz mesmo fora do PATH)
