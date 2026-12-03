@@ -7,10 +7,11 @@ another (the calendar order of calendar.py). The events are all-day, or timed
 when a start time is given (sessions of the same day are then placed one after
 the other).
 
-The event description is a training sheet for the athlete: every statement is
-written in words, with the values the volume analysis knows filled in
-(`Squat: 4 x 5 @ 105 kg, RPE 7`), conditions kept as instructions
-(`If last_rpe > 9.0:` / `Otherwise:`) and branches that can never run left out.
+The event title is the session and its week ("Chest & Triceps (week 1)"); the
+description is a training sheet in plain words, with the values the volume
+analysis knows filled in ("Bench Press: 4 × 8 @ 60 kg (RPE 8)"), the program's
+rules as directions ("If the last set was RPE 7 or less: add 2.5 kg to your
+bench weight"), branches that can never run left out, and the session volume.
 
 To show that the transformation keeps the meaning of the program, the calendar
 also carries the program itself in X-LIFTPLAN-* properties (calendar apps ignore
@@ -18,6 +19,7 @@ them). from_ics() rebuilds a LiftPlan program from a calendar, taking each
 session's week and day from the event's DATE; the tests check that the rebuilt
 program has the same syntax tree and the same volume ranges as the original.
 """
+import math
 import re
 from datetime import date, datetime, time, timedelta, timezone
 
@@ -82,93 +84,177 @@ def num(x):
 
 
 def show_range(v, unit=""):
-    return num(v.lo) + unit if v.lo == v.hi else f"{num(v.lo)}-{num(v.hi)}{unit}"
+    return num(v.lo) + unit if v.lo == v.hi else f"{num(v.lo)}–{num(v.hi)}{unit}"
+
+
+def thousands(v, unit=""):
+    """A volume for the athlete: 3420.0 -> 3,420 kg; a range as 3,480-3,560 kg."""
+    def one(x):
+        if x in (float("inf"), float("-inf")) or x != round(x):
+            return num(x)
+        return f"{int(x):,}"
+    return one(v.lo) + unit if v.lo == v.hi else f"{one(v.lo)}–{one(v.hi)}{unit}"
+
+
+def words(name):
+    """An identifier in words: InclineDbPress -> Incline Db Press, back_off -> back off."""
+    return re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", str(name)).replace("_", " ")
+
+
+def sentence(text):
+    return text[:1].upper() + text[1:]
+
+
+# how a comparison reads, with the number on the right (last_rpe <= 7, ...)
+RPE_WORDS = {"<": "less than RPE {}", "<=": "RPE {} or less", ">": "more than RPE {}",
+             ">=": "RPE {} or more", "==": "RPE {}", "!=": "not RPE {}"}
+CMP_WORDS = {"<": "below {}", "<=": "{} or less", ">": "above {}", ">=": "{} or more",
+             "==": "exactly {}", "!=": "not {}"}
+FLIP = {"<": ">", "<=": ">=", ">": "<", ">=": "<=", "==": "==", "!=": "!="}
+SYMBOL = {"+": "+", "-": "−", "*": "×", "/": "÷"}
+INDENT = "   "
 
 
 class Sheet:
-    """Writes the statements of a session as lines of a training sheet."""
+    """Writes the statements of a session as workout directions: exercises,
+    rests, rounds and the program's rules in plain words, with the values the
+    volume analysis knows filled in."""
 
-    def __init__(self, source, seen):
+    def __init__(self, source, seen, tree):
         self.source, self.seen = source, seen
+        # variables used as a load are "weights" for the athlete
+        self.weights = {str(v.children[0]) for load in tree.find_data("load")
+                        for v in load.find_data("var")}
 
-    def text(self, tree):
-        return source_text(self.source, tree)
-
-    def show(self, expr, value, unit=""):
-        """A value: the number when it is known, else the expression and its range."""
-        if isinstance(value, Interval):
-            if value.lo == value.hi:
-                return num(value.lo) + unit
-            return f"{self.text(expr)} ({show_range(value, unit)})"
-        return self.text(expr)
-
-    def lines(self, stmts, depth=0):
+    def lines(self, stmts):
         out = []
         for s in stmts:
-            out += getattr(self, s.data)(s, depth)
+            out += getattr(self, s.data)(s)
         return out
 
-    @staticmethod
-    def pad(depth):
-        return "    " * depth
+    def nested(self, stmts):
+        return [INDENT + line for line in self.lines(stmts)] or [INDENT + "(nothing)"]
 
-    def var_decl(self, s, depth):
+    # ---- values and expressions in words ---------------------------------
+    def label(self, name):
+        """How the athlete calls a variable: bench -> bench weight."""
+        text = words(name).lower()
+        if str(name) in self.weights and not re.search(r"weight|load", text):
+            text += " weight"
+        return text
+
+    def show(self, expr, value, unit=""):
+        """The number (or range) when it is known, else the expression in words."""
+        if isinstance(value, Interval) and math.isfinite(value.lo) and math.isfinite(value.hi):
+            return show_range(value, unit)
+        return self.say(expr) + unit
+
+    def say(self, e):
+        d = e.data
+        if d in ("int_lit", "float_lit"):
+            return num(float(e.children[0]))
+        if d == "str_lit":
+            return str(e.children[0]).strip('"')
+        if d in ("true", "false"):
+            return "yes" if d == "true" else "no"
+        if d == "var":
+            name = str(e.children[0])
+            return "the last set's RPE" if name == "last_rpe" else self.label(name)
+        if d in ("plus", "minus", "times", "divide"):
+            a, op, b = e.children
+            return f"{self.say(a)} {SYMBOL[str(op)]} {self.say(b)}"
+        if d == "neg":
+            return "-" + self.say(e.children[1])
+        if d == "not_":
+            return "not " + self.say(e.children[0])
+        if d in ("and_", "or_"):
+            return f" {d[:-1]} ".join(self.say(c) for c in e.children)
+        if d == "rel":
+            return self.compare(*e.children)
+        return source_text(self.source, e)
+
+    def compare(self, a, op, b):
+        op = str(op)
+        if a.data in ("int_lit", "float_lit") and b.data == "var":   # 7 >= last_rpe
+            a, b, op = b, a, FLIP[op]
+        if a.data == "var" and str(a.children[0]) == "last_rpe":
+            return "the last set was " + RPE_WORDS[op].format(self.say(b))
+        return f"{self.say(a)} is " + CMP_WORDS[op].format(self.say(b))
+
+    # ---- statements --------------------------------------------------------
+    def var_decl(self, s):
         name, _, expr = s.children
-        return self._set(name, expr, self.seen.get(id(s), {}).get("value"), depth)
+        return self._set(name, expr, self.seen.get(id(s), {}).get("value"))
 
     const_decl = var_decl
 
-    def assign(self, s, depth):
+    def assign(self, s):
         name, expr = s.children
-        return self._set(name, expr, self.seen.get(id(s), {}).get("value"), depth)
+        return self._set(name, expr, self.seen.get(id(s), {}).get("value"))
 
-    def _set(self, name, expr, value, depth):
-        line = f"{self.pad(depth)}{name} = {self.text(expr)}"
-        if isinstance(value, Interval) and show_range(value) != self.text(expr):
-            line += f"  [{show_range(value)}]"
-        return [line]
+    def _set(self, name, expr, value):
+        label = self.label(name)
+        if str(name) in self.weights:
+            after = f" (now {show_range(value, ' kg')})" if isinstance(value, Interval) else ""
+            if (expr.data in ("plus", "minus") and expr.children[0].data == "var"
+                    and str(expr.children[0].children[0]) == str(name)
+                    and expr.children[2].data in ("int_lit", "float_lit")):
+                step = num(float(expr.children[2].children[0]))
+                if expr.data == "plus":
+                    return [f"Add {step} kg to your {label}{after}"]
+                return [f"Take {step} kg off your {label}{after}"]
+            return [f"{sentence(label)}: {self.show(expr, value, ' kg')}"]
+        if isinstance(value, frozenset) and len(value) == 1:
+            return [f"{sentence(label)}: {'yes' if True in value else 'no'}"]
+        return [f"{sentence(label)}: {self.show(expr, value)}"]
 
-    def perform(self, s, depth):
+    def perform(self, s):
         name, sets_e, reps_e, *opts = s.children
         v = self.seen.get(id(s), {})
-        line = (f"{self.pad(depth)}{name}: {self.show(sets_e, v.get('sets'))}"
-                f" x {self.show(reps_e, v.get('reps'))}")
+        sets = v.get("sets")
+        if isinstance(sets, Interval) and sets.lo == sets.hi == 1:
+            line = f"{words(name)}: {self.show(reps_e, v.get('reps'))} reps"
+        else:
+            line = (f"{words(name)}: {self.show(sets_e, sets)} × "
+                    f"{self.show(reps_e, v.get('reps'))}")
         for opt in opts:
             expr = opt.children[0]
             if opt.data == "load":
                 unit = " " + (str(opt.children[1]) if len(opt.children) > 1 else "kg")
                 line += f" @ {self.show(expr, v.get('load'), unit)}"
             else:
-                line += f", RPE {self.show(expr, v.get('rpe'))}"
+                line += f" (RPE {self.show(expr, v.get('rpe'))})"
         return [line]
 
-    def rest(self, s, depth):
+    def rest(self, s):
         expr, *unit = s.children
         unit = " " + (str(unit[0]) if unit else "s")
-        return [f"{self.pad(depth)}Rest {self.show(expr, self.seen.get(id(s), {}).get('value'), unit)}"]
+        return [f"Rest {self.show(expr, self.seen.get(id(s), {}).get('value'), unit)}"]
 
-    def if_stmt(self, s, depth):
+    def if_stmt(self, s):
         cond, then_b, *else_b = s.children
         truth = self.seen.get(id(s), {}).get("cond")
         if truth == {True}:                         # the else branch never runs
-            return self.lines(then_b.children, depth)
+            return self.lines(then_b.children)
         if truth == {False}:                        # the then branch never runs
-            return self.lines(else_b[0].children, depth) if else_b else []
-        out = [f"{self.pad(depth)}If {self.text(cond)}:"]
-        out += self.lines(then_b.children, depth + 1) or [self.pad(depth + 1) + "(nothing)"]
+            return self.lines(else_b[0].children) if else_b else []
+        head = f"If {self.say(cond)}"
+        then = self.lines(then_b.children)
+        if not else_b and len(then) == 1:           # a one-line rule
+            return [f"{head}: {then[0][:1].lower()}{then[0][1:]}"]
+        out = [head + ":"] + self.nested(then_b.children)
         if else_b:
-            out.append(f"{self.pad(depth)}Otherwise:")
-            out += self.lines(else_b[0].children, depth + 1) or [self.pad(depth + 1) + "(nothing)"]
+            out += ["Otherwise:"] + self.nested(else_b[0].children)
         return out
 
-    def repeat(self, s, depth):
+    def repeat(self, s):
         count, body = s.children
         c = self.seen.get(id(s), {}).get("count")
         if c is not None and c.hi <= 0:            # the body never runs
             return []
         n = self.show(count, c)
         head = f"Repeat {n} times:" if s.data == "repeat" else f"Circuit, {n} rounds:"
-        return [self.pad(depth) + head] + self.lines(body.children, depth + 1)
+        return [head] + self.nested(body.children)
 
     circuit = repeat
 
@@ -239,12 +325,13 @@ def to_ics(source, tree, start, at=None, duration=60, stamp=None):
     program = str(tree.children[0])
     recorder = Recorder()
     report = recorder.run(tree)
-    sheet = Sheet(source, recorder.seen)
+    sheet = Sheet(source, recorder.seen, tree)
+    several = len({s.routine for s in report.sessions}) > 1
     stamp = (stamp or datetime.now(timezone.utc)).strftime("%Y%m%dT%H%M%SZ")
     start = first_monday(start)
 
     lines = ["BEGIN:VCALENDAR", "VERSION:2.0", f"PRODID:{PRODID}", "CALSCALE:GREGORIAN",
-             "METHOD:PUBLISH", f"X-WR-CALNAME:{escape('LiftPlan: ' + program)}",
+             "METHOD:PUBLISH", f"X-WR-CALNAME:{escape(words(program))}",
              f"X-LIFTPLAN-PROGRAM:{escape(program)}", f"X-LIFTPLAN-START:{start:%Y%m%d}"]
     routines = 0
     for d in tree.children[1:]:                     # the declarations, where they are
@@ -257,9 +344,12 @@ def to_ics(source, tree, start, at=None, duration=60, stamp=None):
     for (index, ref, day), vol in zip(session_dates(tree, start), report.sessions):
         uid = (f"{slug(program)}-r{index}-{slug(ref.routine)}-w{ref.week}-{ref.day}"
                f"-{slug(ref.name)}@liftplan")
-        header = (f"{program}: {ref.routine}, week {ref.week}, {ref.day.capitalize()}\n"
-                  f"Volume: {show_range(vol.volume, ' kg')}\n\n")
-        body = "\n".join(sheet.lines(ref.block.children)) or "(no exercises)"
+        body = "\n".join(sheet.lines(ref.block.children)) or "No exercises"
+        if any(ref.block.find_data("load")):
+            body += f"\n\nTotal volume: {thousands(vol.volume, ' kg')}"
+        elif any(ref.block.find_data("perform")):  # bodyweight only: the volume is reps
+            body += f"\n\nTotal: {thousands(vol.volume, ' reps')}"
+        week = f"{ref.routine}, week {ref.week}" if several else f"week {ref.week}"
         lines += ["BEGIN:VEVENT", f"UID:{uid}", f"DTSTAMP:{stamp}"]
         if at is None:
             lines += [f"DTSTART;VALUE=DATE:{day:%Y%m%d}",
@@ -269,8 +359,8 @@ def to_ics(source, tree, start, at=None, duration=60, stamp=None):
             end = begin + timedelta(minutes=duration)
             used[day] = end
             lines += [f"DTSTART:{begin:%Y%m%dT%H%M%S}", f"DTEND:{end:%Y%m%dT%H%M%S}"]
-        lines += [f"SUMMARY:{escape(f'{ref.name} ({ref.routine} - week {ref.week})')}",
-                  f"DESCRIPTION:{escape(header + body)}",
+        lines += [f"SUMMARY:{escape(f'{ref.name} ({week})')}",
+                  f"DESCRIPTION:{escape(body)}",
                   "CATEGORIES:LiftPlan",
                   f"X-LIFTPLAN-ROUTINE;INDEX={index}:{escape(ref.routine)}",
                   f"X-LIFTPLAN-SESSION:{escape(ref.name)}",

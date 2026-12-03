@@ -35,7 +35,7 @@ def one_session(body, decls=""):
 
 def description(src):
     (e,) = events(export(src))
-    return e["DESCRIPTION"].split("\n\n", 1)[1]      # without the header
+    return e["DESCRIPTION"].split("\n\n")[0]         # without the total
 
 
 # ---- evidence: the calendar holds the same program -------------------------
@@ -72,12 +72,20 @@ def test_round_trip_keeps_several_routines_and_declarations_in_place():
 # ---- dates ---------------------------------------------------------------------
 def test_sessions_land_on_their_week_and_weekday():
     got = [(e["SUMMARY"], e["DTSTART"]) for e in events(export(example("gym_split.lp")))]
-    assert got == [("Chest & Triceps (Gym - week 1)", "20261207"),
-                   ("Back & Biceps (Gym - week 1)", "20261209"),
-                   ("Legs & Shoulders (Gym - week 1)", "20261211"),
-                   ("Chest & Triceps (Gym - week 2)", "20261214"),
-                   ("Back & Biceps (Gym - week 2)", "20261216"),
-                   ("Legs & Shoulders (Gym - week 2)", "20261218")]
+    assert got == [("Chest & Triceps (week 1)", "20261207"),
+                   ("Back & Biceps (week 1)", "20261209"),
+                   ("Legs & Shoulders (week 1)", "20261211"),
+                   ("Chest & Triceps (week 2)", "20261214"),
+                   ("Back & Biceps (week 2)", "20261216"),
+                   ("Legs & Shoulders (week 2)", "20261218")]
+
+
+def test_the_routine_is_named_only_when_there_are_several():
+    src = ('program P { exercise Squat { category: "lower" } '
+           'routine Base { week 1 { monday { session "Legs" { } } } } '
+           'routine Peak { week 1 { monday { session "Legs" { } } } } }')
+    assert [e["SUMMARY"] for e in events(export(src))] == [
+        "Legs (Base, week 1)", "Legs (Peak, week 1)"]
 
 
 def test_all_day_events_end_the_next_day():
@@ -107,37 +115,55 @@ def test_a_routine_starts_after_the_previous_one():
 def test_every_prescription_is_on_the_sheet_with_known_values():
     sheet = events(export(example("gym_split.lp")))[0]["DESCRIPTION"]
     assert sheet.splitlines() == [
-        "MyGymPlan: Gym, week 1, Monday",
-        "Volume: 3420 kg",
-        "",
-        "BenchPress: 4 x 8 @ 60 kg, RPE 8",
-        "If last_rpe <= 7.0:",
-        "    bench = bench + 2.5  [62.5]",
+        "Bench Press: 4 × 8 @ 60 kg (RPE 8)",
+        "If the last set was RPE 7 or less: add 2.5 kg to your bench weight (now 62.5 kg)",
         "Rest 2 min",
-        "InclineDbPress: 3 x 10 @ 20 kg",
+        "Incline Dumbbell Press: 3 × 10 @ 20 kg",
         "Rest 90 s",
-        "TricepPushdown: 3 x 12 @ 25 kg",
+        "Tricep Pushdown: 3 × 12 @ 25 kg",
+        "",
+        "Total volume: 3,420 kg",
     ]
 
 
 def test_a_weight_that_may_have_gone_up_shows_its_range():
-    sheet = events(export(example("gym_split.lp")))[3]["DESCRIPTION"]
-    assert "BenchPress: 4 x 8 @ bench (60-62.5 kg), RPE 8" in sheet.splitlines()
+    sheet = events(export(example("gym_split.lp")))[3]["DESCRIPTION"].splitlines()
+    assert "Bench Press: 4 × 8 @ 60–62.5 kg (RPE 8)" in sheet
+    assert sheet[-1] == "Total volume: 3,480–3,560 kg"
+
+
+def test_rules_read_as_directions():
+    assert description(example("leg_day.lp")).splitlines()[:9] == [
+        "Weight: 100 kg",
+        "If fatigue is above 7 and the last set was RPE 9 or more:",
+        "   Tired: yes",
+        "   Weight: 80 kg",
+        "Repeat 3 times:",
+        "   Squat: 8 reps @ 70–105 kg (RPE 8)",
+        "   If the last set was more than RPE 9:",
+        "      Take 5 kg off your weight (now 65–100 kg)",
+        "   Otherwise:",
+    ]
 
 
 def test_loops_are_kept_as_rounds():
     assert description(one_session("circuit rounds 2 { do Squat sets 1 reps 5 load 100 lb; rest 1 min; }")) == \
-        "Circuit, 2 rounds:\n    Squat: 1 x 5 @ 100 lb\n    Rest 1 min"
+        "Circuit, 2 rounds:\n   Squat: 5 reps @ 100 lb\n   Rest 1 min"
 
 
 def test_branches_that_never_run_are_left_out():
-    body = "if (top > 50.0) { do Squat sets 1 reps 1 load 10; } else { do Squat sets 9 reps 9; }"
-    assert description(one_session(body, "const top : float = 100.0;")) == "Squat: 1 x 1 @ 10 kg"
+    body = "if (top > 50.0) { do Squat sets 2 reps 1 load 10; } else { do Squat sets 9 reps 9; }"
+    assert description(one_session(body, "const top : float = 100.0;")) == "Squat: 2 × 1 @ 10 kg"
     assert description(one_session("repeat 0 times { do Squat sets 1 reps 1; } rest 5;")) == "Rest 5 s"
 
 
+def test_a_bodyweight_session_counts_reps():
+    (e, _) = events(export(example("home_workout.lp")))
+    assert e["DESCRIPTION"].splitlines()[-1] == "Total: 105 reps"
+
+
 def test_an_empty_session_still_gets_an_event():
-    assert description(one_session("")) == "(no exercises)"
+    assert description(one_session("")) == "No exercises"
 
 
 # ---- the file format (RFC 5545) ---------------------------------------------
