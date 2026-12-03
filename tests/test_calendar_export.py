@@ -1,4 +1,4 @@
-"""Transformation to iCalendar (liftplan/ical.py) and evidence that it keeps
+"""Transformation to iCalendar (liftplan/calendar_export) and evidence that it keeps
 the meaning of the program."""
 from datetime import date, datetime, time, timezone
 from pathlib import Path
@@ -6,8 +6,7 @@ from pathlib import Path
 import pytest
 
 from liftplan import check, parser, volume_ranges
-from liftplan.calendar import Decl, execution_order
-from liftplan.ical import escape, fold, from_ics, read_ics, to_ics, unescape
+from liftplan.calendar_export.ics import escape, fold, from_ics, read_ics, to_ics, unescape
 
 EXAMPLES = Path(__file__).resolve().parent.parent / "examples"
 VALID = ["gym_split.lp", "home_workout.lp", "leg_day.lp"]
@@ -39,12 +38,31 @@ def description(src):
 
 
 # ---- evidence: the calendar holds the same program -------------------------
+WEEKDAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
+
+
 def normal(tree):
-    """What a program means, independent of layout: the executed parts in
-    calendar order plus the exercise catalogue."""
-    steps = [("decl", s.tree) if isinstance(s, Decl) else
-             (s.routine, s.week, s.day, s.name, s.block) for s in execution_order(tree)]
-    exercises = [d for d in tree.children[1:] if d.data == "exercise_decl"]
+    """What a program means, whatever its layout: the global declarations and
+    the sessions in the order they run, plus the exercises.
+
+    Written here on purpose instead of reusing the export's own code, so the
+    round trip is checked by something independent."""
+    steps = []
+    exercises = []
+    for decl in tree.children[1:]:
+        if decl.data == "exercise_decl":
+            exercises.append(decl)
+        elif decl.data in ("var_decl", "const_decl"):
+            steps.append(("decl", decl))
+        else:
+            routine, *weeks = decl.children
+            for week in sorted(weeks, key=lambda w: int(w.children[0])):
+                number, *days = week.children
+                for day in sorted(days, key=lambda d: WEEKDAYS.index(str(d.children[0]))):
+                    day_name, *sessions = day.children
+                    for session in sessions:
+                        name, block = session.children
+                        steps.append((str(routine), int(number), str(day_name), str(name), block))
     return steps, exercises
 
 

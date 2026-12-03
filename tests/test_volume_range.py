@@ -1,4 +1,4 @@
-"""Volume range analysis (liftplan/volume.py)."""
+"""Volume range analysis (liftplan/analysis/volume_range.py)."""
 import math
 import random
 from pathlib import Path
@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from liftplan import check, parser, volume_ranges
-from liftplan.volume import LIMIT, Interval, VolumeAnalysis
+from liftplan.analysis.volume_range import LIMIT, Interval, VolumeAnalysis
 
 EXAMPLES = Path(__file__).resolve().parent.parent / "examples"
 VALID = ["gym_split.lp", "home_workout.lp", "leg_day.lp"]
