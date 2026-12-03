@@ -4,59 +4,44 @@
     (e.g. `fatigue > 10`, when fatigue only goes up to 10)
   - a repeat or circuit that goes round 0 times
 
-We find them with the volume analysis, which knows the possible values of
-every variable and condition. An if can be checked many times (in a loop,
-or once per round), so we join everything its condition was, and only
-report it if it was always the same.
+We run the data-flow analysis over the control-flow graph (dataflow.py).
+It only follows an edge when it can be taken: the true edge of an if only
+if the condition can be true, the body edge of a loop only if it can go
+round at least once. So an edge that's never followed leads to code that
+never runs. We report the if or loop where that edge starts; whatever is
+behind it isn't reached at all, so it doesn't get a warning of its own.
 
 These are warnings, not errors: the program is still valid.
 """
-from .volume_range import VolumeAnalysis, join
+from ..flow_graph.control_flow import build_control_flow_graph
+from .dataflow import GraphRun
 
 
-class _Tracker(VolumeAnalysis):
-    """The volume analysis, also writing down every truth value an if
-    condition had and every round count a loop had."""
-
-    def __init__(self):
-        self.conditions = {}    # id(if statement) -> (if statement, set of truth values)
-        self.counts = {}        # id(loop statement) -> (loop statement, count interval)
-
-    def if_stmt(self, tree, env):
-        truth = self.value(tree.children[0], env)
-        if id(tree) in self.conditions:
-            truth = self.conditions[id(tree)][1] | truth
-        self.conditions[id(tree)] = (tree, truth)
-        return super().if_stmt(tree, env)
-
-    def repeat(self, tree, env):
-        count = self.value(tree.children[0], env)
-        if id(tree) in self.counts:
-            count = join(self.counts[id(tree)][1], count)
-        self.counts[id(tree)] = (tree, count)
-        return super().repeat(tree, env)
-
-    circuit = repeat
-
-
-def dead_code(tree):
+def dead_code(program):
     """Warnings for the code that can never run, as "line N: warning: ..."."""
-    tracker = _Tracker()
-    tracker.run(tree)
-    found = []
-    for stmt, truth in tracker.conditions.values():
-        has_else = len(stmt.children) == 3
-        if truth == {False}:
-            if has_else:
-                what = "the condition is always false, so only the else part runs"
-            else:
-                what = "the condition is always false, so this if never runs"
-            found.append((stmt.meta.line, what))
-        elif truth == {True} and has_else:
-            found.append((stmt.meta.line,
-                          "the condition is always true, so the else part never runs"))
-    for stmt, count in tracker.counts.values():
-        if count.hi <= 0:
-            found.append((stmt.meta.line,
-                          f"this {stmt.data} runs 0 times, so its body never runs"))
+    found = [(where.pos.line, what) for where, what in dead_code_found(program)]
     return [f"line {line}: warning: {what}" for line, what in sorted(found)]
+
+
+def dead_code_found(program):
+    """[(the If, Repeat or Circuit of the AST, what's wrong)], for the editor,
+    which needs the whole position and not only the line."""
+    graph = build_control_flow_graph(program)
+    run = GraphRun(graph).run()
+    found = []
+    for node in graph.nodes.values():
+        if node.id not in run.reached:
+            continue                    # inside something that's already dead
+        if node.kind == "branch":
+            has_else = node.stmt.otherwise is not None
+            true_taken = (node.id, "true") in run.taken
+            false_taken = (node.id, "false") in run.taken
+            if not true_taken and has_else:
+                found.append((node.stmt, "the condition is always false, so only the else part runs"))
+            elif not true_taken:
+                found.append((node.stmt, "the condition is always false, so this if never runs"))
+            elif not false_taken and has_else:
+                found.append((node.stmt, "the condition is always true, so the else part never runs"))
+        elif node.kind == "loop" and (node.id, "body") not in run.taken:
+            found.append((node.stmt, f"this {type(node.stmt).__name__.lower()} runs 0 times, so its body never runs"))
+    return found
