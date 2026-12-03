@@ -690,11 +690,14 @@ Sessões, dias, semanas e o programa somam os volumes das suas partes.
 
 ## 3.5 Implementação
 
-A gramática de atributos foi implementada em Python, com a biblioteca Lark (`liftplan/language/checker.py`). O programa percorre a árvore uma vez, com uma função por regra:
+A gramática de atributos foi implementada em Python (`liftplan/language/checker.py`). Na Parte II, a verificação passou a percorrer a árvore de sintaxe abstrata (AST, `liftplan/language/ast.py`) em vez da árvore do Lark, uma vez, com uma função por tipo de nó:
 
 - O ambiente é uma pilha: `push` ao entrar num bloco, `pop` ao sair.
 - `type` e `cv` são o resultado da função de cada expressão, e `vol` o das instruções.
-- Em vez de `valid`, guarda uma lista de erros com número de linha, o que mostra vários erros de uma vez.
+- Em vez de `valid`, guarda uma lista de erros com a posição de cada um (linha e coluna), o que mostra vários erros de uma vez.
+- **Completa a AST**: cada expressão fica com o seu tipo (`type`), e cada nome, atribuição e `do` fica ligado à declaração a que se refere (`decl`), segundo as regras de âmbito (uma variável local esconde a global com o mesmo nome). As ferramentas seguintes usam estas ligações em vez de procurarem os nomes outra vez.
+
+A nova versão dá os mesmos erros, nas mesmas posições, que a anterior sobre a árvore do Lark; isso foi comparado nos exemplos e em programas com cada tipo de erro. A comparação encontrou um erro antigo: `rpe "hard"` fazia a verificação falhar em vez de dar um erro, e agora dá `rpe must be numeric`. Os testes `tests/test_checker_ast.py` verificam os tipos e as ligações às declarações.
 
 ---
 
