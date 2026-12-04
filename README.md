@@ -39,12 +39,13 @@ OK - no semantic errors
 Um programa com erros termina com código 1 e lista os erros por linha:
 
 ```bash
-python -m liftplan check examples/first_draft.lp
+python -m liftplan check examples/semantic_errors.lp
 ```
 
 ```text
-line 2: unknown attribute 'equpment' (did you mean 'equipment'?)
-line 7: 'Deadlift' is not a declared exercise
+line 4: 'zero' already declared in this scope
+line 5: cannot initialise int 'goal' with string
+line 7: unknown attribute 'equpment' (did you mean 'equipment'?)
 ...
 ```
 
@@ -132,11 +133,63 @@ Depois, abrir essa pasta no VS Code e carregar em **F5**: abre-se uma segunda ja
 
 Testes: `python -m pytest`
 
+### Exemplos
+
+Cada exemplo mostra uma parte da LiftPlan. Estão todos em `examples/`, e os comandos correm-se na raiz do repositório.
+
+| Exemplo | O que mostra | Ferramentas a experimentar |
+|---|---|---|
+| `syntax_error.lp` | Inválido: falta um `;` | `check` |
+| `semantic_errors.lp` | Inválido: todos os erros semânticos, um por linha comentada | `check` |
+| `dead_code.lp` | Válido, mas com partes que nunca correm | `check`, `dead-code` |
+| `home_workout.lp` | O mais simples: sem variáveis nem decisões | `check`, `volume`, `ast` |
+| `gym_split.lp` | Plano real de duas semanas, com cargas que sobem | `volume`, `export` |
+| `leg_day.lp` | Uma sessão com muitas decisões e ciclos | `graph`, `data-flow`, `volume` |
+| `all_features.lp` | Todos os tipos e instruções, e duas rotinas | `analyze`, `export`, `format` |
+| `editor_demo.lp` | Demo da extensão, com alterações para experimentar | VS Code |
+
+**Programas inválidos**
+
+```bash
+python -m liftplan check examples/syntax_error.lp       # erro de sintaxe na linha 9
+python -m liftplan check examples/semantic_errors.lp    # 29 erros semânticos
+```
+
+As outras ferramentas recusam estes programas e mostram os mesmos erros. As exceções são `ast` e `format`, que só precisam de sintaxe correta.
+
+**Análises estáticas**
+
+```bash
+python -m liftplan check examples/dead_code.lp          # sem erros...
+python -m liftplan dead-code examples/dead_code.lp      # ...mas com 3 avisos
+python -m liftplan volume examples/home_workout.lp      # sem decisões: mínimo igual ao máximo (627 kg)
+python -m liftplan volume examples/leg_day.lp           # com decisões: de 1800 a 5060 kg
+```
+
+**Representações intermédias**
+
+As imagens precisam do Graphviz.
+
+```bash
+python -m liftplan ast examples/leg_day.lp --session "Leg Day" -o out/ast.png
+python -m liftplan graph examples/leg_day.lp -o out/cfg.png
+python -m liftplan data-flow examples/leg_day.lp -o out/dfg.png
+```
+
+**Transformação**
+
+```bash
+python -m liftplan export examples/gym_split.lp -o out/gym.ics    # para importar no calendário
+python -m liftplan from-ics out/gym.ics -o out/gym.lp             # e de volta a programa
+python -m liftplan check out/gym.lp                               # com o mesmo volume: 20951 kg
+```
+
 ### Estrutura do repositório
 
 ```text
 liftplan/                   pacote Python
   grammar.lark              gramática (Lark, LALR)
+  attribute_grammar.lark    especificação completa da gramática de atributos
   parser.py                 analisador sintático gerado pelo Lark a partir da gramática
   ast.py                    árvore de sintaxe abstrata (AST): construída da árvore do Lark e escrita de volta como código
   ast_graph.py              desenho da AST (DOT)
@@ -158,9 +211,9 @@ liftplan/                   pacote Python
 examples/                   programas LiftPlan (.lp) de exemplo, válidos e com erros
 tests/                      testes (pytest)
 docs/
-  attribute_grammar.lark    especificação completa da gramática de atributos
-  images/                   figuras do relatório
-  fase1/                    relatório da Fase 1 em PDF
+  images/                   figuras deste README
+  EG-Fase-2.pdf             relatório final
+  main.typ                  código Typst do relatório (com template.typ, chapters/, figures/ e assets/)
 TODO.md                     o que falta fazer na Parte II
 ```
 
@@ -571,7 +624,7 @@ Atributos usados:
 
 As regras usam funções auxiliares com nomes descritivos: `declared` e `declared_here` (o nome existe?), `type_of`, `kind_of` e `cv_of` (tipo, papel e valor de um nome), `compat`, `numeric`, `integer`, `boolean` e `comparable` (verificam tipos), `arith` (tipo de uma conta) e `fold` (calcula uma conta se os operandos são conhecidos).
 
-Cada regra tem as equações em `ER { ... }`. Quando um símbolo aparece várias vezes, `[1]` é o da esquerda e `[2]`, `[3]`, ... os da direita. As regras que só copiam atributos foram omitidas. A especificação completa de `valid` está em `docs/attribute_grammar.lark`.
+Cada regra tem as equações em `ER { ... }`. Quando um símbolo aparece várias vezes, `[1]` é o da esquerda e `[2]`, `[3]`, ... os da direita. As regras que só copiam atributos foram omitidas. A especificação completa de `valid` está em `liftplan/attribute_grammar.lark`.
 
 ```text
 start : "program" ID "{" decls "}"
@@ -686,7 +739,7 @@ Exemplo, com `const a : int = 2; var b : float = a * 1.5;` num bloco:
 
 ## 3.4 Volume garantido
 
-O `vol` calcula o volume de treino. O volume de um `do` é `sets * reps * load`, com a carga em kg (`lb` é convertido, 1 lb = 0.45359237 kg; sem `load`, usa-se 1). Conta só o que se sabe antes de executar, por isso é um **mínimo garantido**: valores que dependem de variáveis ou de `last_rpe` não entram. As suas equações estão aqui e em `liftplan/checker.py`, mas não em `docs/attribute_grammar.lark`.
+O `vol` calcula o volume de treino. O volume de um `do` é `sets * reps * load`, com a carga em kg (`lb` é convertido, 1 lb = 0.45359237 kg; sem `load`, usa-se 1). Conta só o que se sabe antes de executar, por isso é um **mínimo garantido**: valores que dependem de variáveis ou de `last_rpe` não entram. As suas equações estão aqui e em `liftplan/checker.py`, mas não em `liftplan/attribute_grammar.lark`.
 
 ```text
 perform.vol  = expr[1].cv * expr[2].cv * loadopt.cv
@@ -775,7 +828,7 @@ Decisões:
 - **As unidades não são palavras reservadas.** O Lark usa um analisador léxico contextual: só aceita `UNIT` onde a gramática o espera, logo a seguir ao valor de `load` ou `rest`. Noutros sítios, `s`, `min`, `kg` e `lb` continuam a ser nomes válidos.
 - **O volume é sempre em kg.** As cargas em `lb` são convertidas (1 lb = 0.45359237 kg). Nos descansos, 1 min = 60 s; por agora, a duração do descanso ainda não entra em nenhuma métrica.
 
-Na gramática de atributos (`docs/attribute_grammar.lark`), um novo não-terminal `unitopt` sintetiza a unidade (`unit`), e `loadopt` e `rest` verificam-na:
+Na gramática de atributos (`liftplan/attribute_grammar.lark`), um novo não-terminal `unitopt` sintetiza a unidade (`unit`), e `loadopt` e `rest` verificam-na:
 
 ```text
 loadopt : "load" expr unitopt
