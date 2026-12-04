@@ -1,13 +1,14 @@
 from pathlib import Path
 
 import pytest
+from lark.exceptions import UnexpectedInput
 
 from liftplan import check
 
 EXAMPLES = Path(__file__).resolve().parent.parent / "examples"
 
 
-@pytest.mark.parametrize("name", ["gym_split.lp", "home_workout.lp"])
+@pytest.mark.parametrize("name", ["gym_split.lp", "home_workout.lp", "all_features.lp"])
 def test_valid_examples_have_no_errors(name):
     errors, total, _ = check((EXAMPLES / name).read_text(encoding="utf-8"))
     assert errors == []
@@ -19,15 +20,16 @@ def test_valid_volume():
     assert total == 20951.0
 
 
-def test_invalid_example_reports_every_error():
-    errors, _, _ = check((EXAMPLES / "first_draft.lp").read_text(encoding="utf-8"))
-    assert errors == [
-        "line 2: unknown attribute 'equpment' (did you mean 'equipment'?)",
-        "line 7: 'Deadlift' is not a declared exercise",
-        "line 8: rpe 15 out of range [1, 10]",
-        "line 9: cannot initialise int 'goal' with string",
-        "line 10: 'last_rpe' is a builtin and cannot be assigned",
-        "line 13: duplicate day monday in week 1",
-        "line 13: rest needs a time unit (s, min), not kg",
-        "line 15: week 3 out of sequence (expected 2)",
-    ]
+def test_every_commented_line_has_one_error():
+    source = (EXAMPLES / "semantic_errors.lp").read_text(encoding="utf-8")
+    lines = source.splitlines()
+    # the first line is the comment that explains the file
+    expected = [number for number, line in enumerate(lines, 1) if "//" in line and number > 1]
+    errors, _, _ = check(source)
+    assert [int(error.split(":")[0].split()[1]) for error in errors] == expected
+
+
+def test_the_syntax_error_is_found():
+    with pytest.raises(UnexpectedInput) as error:
+        check((EXAMPLES / "syntax_error.lp").read_text(encoding="utf-8"))
+    assert error.value.line == 9                # the ';' is missing just before this line

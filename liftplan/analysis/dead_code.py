@@ -1,20 +1,13 @@
-"""Dead code: parts of a plan that can never run.
+"""Dead code: parts of a plan that can never run, such as an if whose
+condition is always the same (`fatigue > 10`, when fatigue tops out at 10)
+or a loop that goes round 0 times.
 
-  - a branch of an if whose condition always comes out the same
-    (e.g. `fatigue > 10`, when fatigue only goes up to 10)
-  - a repeat or circuit that goes round 0 times
-
-We run the data-flow analysis over the control-flow graph (dataflow.py).
-It only follows an edge when it can be taken: the true edge of an if only
-if the condition can be true, the body edge of a loop only if it can go
-round at least once. So an edge that's never followed leads to code that
-never runs. We report the if or loop where that edge starts; whatever is
-behind it isn't reached at all, so it doesn't get a warning of its own.
-
-These are warnings, not errors: the program is still valid.
+The walk in graph_walk.py only follows edges that can be taken, so an edge
+it never follows leads to dead code. We warn once, at the if or loop
+where it starts. These are warnings: the program is still valid.
 """
-from ..flow_graph.control_flow import build_control_flow_graph
-from .dataflow import GraphRun
+from ..intermediate_representations.control_flow import build_control_flow_graph
+from .graph_walk import GraphRun
 
 
 def dead_code(program):

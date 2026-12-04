@@ -1,23 +1,14 @@
-"""Volume range analysis.
+"""Volume range: the [min, max] volume of every session, week and program,
+whatever happens on the day (how hard the sets feel, how tired you are).
 
-For every session, week and the whole program we want an interval [min, max]
-that the real training volume is guaranteed to fall in, whatever happens on
-the day (how hard the sets feel, how tired the athlete is).
+We run the program with ranges instead of numbers: a number becomes
+[lo, hi], a bool the values it could have ({True}, {False} or both).
+last_rpe is somewhere in [1, 10] and fatigue in [0, 10]. When an if could
+go either way, both branches run and their results are merged.
 
-The idea is abstract interpretation: we run the program once, in calendar
-order, but with intervals instead of numbers. A number becomes [lo, hi], a
-bool becomes the set of values it can take ({True}, {False} or both). The
-run itself goes over the control-flow graph (dataflow.py); this module has
-the abstract values and the rules:
-
-- an `if` whose condition we can decide only runs that branch; otherwise we
-  run both and join the results
-- a loop is unrolled; if the count is a range [a, b], every count from a to
-  b is a way out of the loop, so we join those
-- the builtins are unknown but bounded: last_rpe in [1, 10], fatigue in [0, 10]
-
-The answer is always safe (no real run falls outside it) but can be wider
-than the true range, because each variable is tracked on its own.
+The walk over the control-flow graph is in graph_walk.py; this file has the
+values and the rules. The answer never misses a real run, but it can be a
+little wider than needed.
 """
 import math
 from dataclasses import dataclass
@@ -40,29 +31,36 @@ def _mul(a, b):
 
 @dataclass(frozen=True)
 class Interval:
+    """Every number from lo to hi."""
     lo: float
     hi: float
     integer: bool = False       # does it come from an int expression?
 
     @staticmethod
     def point(value, integer=False):
+        """An interval with a single number in it."""
         return Interval(value, value, integer)
 
     def __add__(self, other):
+        """[1, 2] + [10, 20] = [11, 22]"""
         return Interval(self.lo + other.lo, self.hi + other.hi, self.integer and other.integer)
 
     def __sub__(self, other):
+        """[10, 20] - [1, 2] = [8, 19]"""
         return Interval(self.lo - other.hi, self.hi - other.lo, self.integer and other.integer)
 
     def __neg__(self):
+        """-[1, 2] = [-2, -1]"""
         return Interval(-self.hi, -self.lo, self.integer)
 
     def __mul__(self, other):
+        """[1, 2] * [10, 20] = [10, 40]"""
         # with negative numbers any corner can be the smallest or the biggest
         corners = [_mul(x, y) for x in (self.lo, self.hi) for y in (other.lo, other.hi)]
         return Interval(min(corners), max(corners), self.integer and other.integer)
 
     def __truediv__(self, other):
+        """[10, 20] / [1, 2] = [5, 20], watching out for a zero in the divisor."""
         integer = self.integer and other.integer
         if other.lo <= 0 <= other.hi:
             # we might be dividing by zero: the result could be anything
@@ -90,6 +88,7 @@ class Interval:
 
 
 def fmt(x, integer=False):
+    """A number as text: ints whole, floats with one decimal."""
     if math.isinf(x):
         return "inf" if x > 0 else "-inf"
     if integer:
@@ -133,6 +132,7 @@ class Env:
         self.scopes = scopes
 
     def copy(self):
+        """A separate copy, to try one branch without affecting the other."""
         return Env([dict(scope) for scope in self.scopes])
 
     def join(self, other):
@@ -147,15 +147,18 @@ class Env:
         return Env(scopes)
 
     def lookup(self, name):
+        """(type, value) of a name, looking from the innermost block outwards."""
         for scope in reversed(self.scopes):
             if name in scope:
                 return scope[name]
         raise KeyError(name)        # can't happen, the checker already caught it
 
     def declare(self, name, typ, value):
+        """Create a variable in the current block."""
         self.scopes[-1][name] = (typ, coerce(typ, value))
 
     def assign(self, name, value):
+        """Change a variable that already exists."""
         for scope in reversed(self.scopes):
             if name in scope:
                 typ = scope[name][0]
@@ -165,6 +168,7 @@ class Env:
 
 @dataclass
 class SessionVolume:
+    """The volume range of one session."""
     routine: str
     week: int
     day: str
@@ -178,6 +182,7 @@ class SessionVolume:
 
 @dataclass
 class VolumeReport:
+    """The volume ranges of the whole program."""
     sessions: list              # SessionVolume, in calendar order
 
     def weeks(self):
@@ -190,20 +195,17 @@ class VolumeReport:
 
     @property
     def total(self):
+        """The volume of the whole program."""
         return sum((session.volume for session in self.sessions), ZERO)
 
 
 class VolumeAnalysis:
-    """The same rules, applied by walking the AST instead of the graph.
-    The training sheet uses this one: it rewrites every if and loop as
-    text, so it needs to know which statements make up each branch and
-    each loop body, and the AST gives that directly. The tests check that
-    both give the same volumes.
+    """The same rules, walking the AST instead of the graph. The training
+    sheet uses this one, because it writes each if and loop out as text and
+    the AST keeps them whole.
 
-    Statement methods are named after the AST node (If, Repeat, ...),
-    update the Env in place and return the volume they add. Expression
-    methods are e_ and the node's name (e_Binary, ...) and return an
-    abstract value.
+    Statements (If, Repeat, ...) update env and return the volume they add;
+    expressions (e_Binary, ...) return their range.
     """
 
     def run(self, program):
@@ -225,9 +227,11 @@ class VolumeAnalysis:
     # --- statements ---
 
     def stmt(self, stmt, env):
+        """Run a statement, using the method named after it."""
         return getattr(self, type(stmt).__name__)(stmt, env)
 
     def Block(self, block, env):
+        """Run the statements in order and add up their volume."""
         env.scopes.append({})
         volume = ZERO
         for stmt in block.stmts:
@@ -236,14 +240,17 @@ class VolumeAnalysis:
         return volume
 
     def VarDecl(self, decl, env):
+        """Create the variable."""
         env.declare(decl.name, decl.type, self.value(decl.value, env))
         return ZERO
 
     def Assign(self, assign, env):
+        """Change the variable."""
         env.assign(assign.name, self.value(assign.value, env))
         return ZERO
 
     def Perform(self, perform, env):
+        """The volume of a `do`: sets * reps * load, in kg."""
         load = Interval.point(1)                # bodyweight counts as 1
         if perform.load is not None:
             load = self.value(perform.load.value, env)
@@ -254,9 +261,11 @@ class VolumeAnalysis:
         return sets * reps * load
 
     def Rest(self, rest, env):
+        """Resting adds no volume."""
         return ZERO
 
     def If(self, stmt, env):
+        """Run the branch that applies, or both if we can't tell which."""
         truth = self.value(stmt.cond, env)
 
         if truth == {True}:
@@ -278,6 +287,7 @@ class VolumeAnalysis:
         return then_volume.join(else_volume)
 
     def Repeat(self, loop, env):
+        """Run the body round by round and add up the volume."""
         count = self.value(loop_count(loop), env)
         body = loop.body
 
@@ -289,9 +299,8 @@ class VolumeAnalysis:
         most = int(most)
         fewest = min(fewest, most)
 
-        # Run the body `most` times. The loop can stop after any number of
-        # rounds between `fewest` and `most`, so the state and volume at the
-        # end are the join over all of those stopping points.
+        # Run the body `most` times. The loop may stop anywhere from `fewest`
+        # rounds on, so we merge what we have at each of those points.
         end_env = None
         end_volume = None
         if fewest == 0:
@@ -334,6 +343,7 @@ class VolumeAnalysis:
     # --- expressions ---
 
     def value(self, expr, env):
+        """Work out an expression, using the method named after it."""
         return getattr(self, "e_" + type(expr).__name__)(expr, env)
 
     def e_IntLit(self, lit, env):
@@ -343,16 +353,19 @@ class VolumeAnalysis:
         return Interval.point(lit.value)
 
     def e_StrLit(self, lit, env):
+        """Text doesn't affect the volume, so we don't track it."""
         return None
 
     def e_BoolLit(self, lit, env):
         return frozenset({lit.value})
 
     def e_Name(self, name, env):
+        """The current value of a variable."""
         _typ, value = env.lookup(name.name)
         return value
 
     def e_Binary(self, expr, env):
+        """Work out both sides, then apply the operator."""
         a = self.value(expr.left, env)
         b = self.value(expr.right, env)
         op = expr.op
@@ -371,6 +384,7 @@ class VolumeAnalysis:
         return compare(op, a, b)
 
     def e_Unary(self, expr, env):
+        """`not x` or `-x`"""
         value = self.value(expr.operand, env)
         if expr.op == "not":
             return frozenset(not v for v in value)
@@ -417,11 +431,11 @@ def compare(op, a, b):
 
 
 def volume_ranges(program):
-    """VolumeReport of a program that has passed the checker (its AST, or
-    the source text), worked out on its control-flow graph (see dataflow.py)."""
-    # imported here because dataflow.py builds on this module
-    from ..flow_graph.control_flow import build_control_flow_graph
-    from .dataflow import GraphRun
+    """The volume report of a valid program (source text or AST), worked
+    out on its control-flow graph."""
+    # imported here because graph_walk.py builds on this module
+    from ..intermediate_representations.control_flow import build_control_flow_graph
+    from .graph_walk import GraphRun
 
     graph = build_control_flow_graph(program)
     run = GraphRun(graph).run()

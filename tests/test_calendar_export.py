@@ -9,7 +9,7 @@ from liftplan import ast, check, parser, volume_ranges
 from liftplan.calendar_export.ics import escape, fold, from_ics, read_ics, to_ics, unescape
 
 EXAMPLES = Path(__file__).resolve().parent.parent / "examples"
-VALID = ["gym_split.lp", "home_workout.lp", "leg_day.lp"]
+VALID = ["gym_split.lp", "home_workout.lp", "leg_day.lp", "all_features.lp"]
 WED = date(2026, 12, 2)                              # week 1 then starts on monday 7
 STAMP = datetime(2026, 11, 26, tzinfo=timezone.utc)
 

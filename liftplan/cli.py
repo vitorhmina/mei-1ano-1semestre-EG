@@ -2,6 +2,7 @@
 
     check      semantic errors and the guaranteed volume
     graph      control-flow graph (DOT, or SVG/PNG/PDF with Graphviz) and its metrics
+    data-flow  data-flow graph: where each value comes from
     volume     volume range [min, max] per session, week and program
     dead-code  if branches and loops that never run
     analyze    both analyses, one after the other
@@ -21,7 +22,7 @@ from lark.exceptions import UnexpectedInput
 from .analysis.dead_code import dead_code
 from .analysis.volume_range import BUILTINS, report_table, volume_ranges
 from .calendar_export.ics import first_monday, from_ics, to_ics
-from .flow_graph.control_flow import build_control_flow_graph, metrics_table, to_dot, write_graph
+from .intermediate_representations.control_flow import build_control_flow_graph, metrics_table, to_dot, write_graph
 from .ast import to_ast
 from .checker import check_program
 from .parser import parser
@@ -60,6 +61,7 @@ def load(path):
 
 
 def cmd_check(args):
+    """Show the errors, or the guaranteed volume of each session."""
     _, _, checker = load(args.file)
     print("OK - no semantic errors")
     for (week, day, name), vol in checker.sessions.items():
@@ -68,6 +70,7 @@ def cmd_check(args):
 
 
 def cmd_graph(args):
+    """Draw the control-flow graph and show its metrics."""
     _, program, _ = load(args.file)
     graph = build_control_flow_graph(program)
     dot = to_dot(graph)
@@ -80,7 +83,20 @@ def cmd_graph(args):
         print(metrics_table(graph), file=sys.stderr)
 
 
+def cmd_data_flow(args):
+    """Draw the data-flow graph."""
+    from .intermediate_representations import data_flow
+    _, program, _ = load(args.file)
+    dot = data_flow.to_dot(data_flow.build_data_flow_graph(program))
+    if args.output:
+        write_graph(dot, args.output)
+        print(f"Data-flow graph written to {args.output}")
+    else:
+        sys.stdout.write(dot)
+
+
 def show_volume(program):
+    """Print the volume table."""
     report = volume_ranges(program)
     assumed = ", ".join(f"{name} in {value}" for name, (_, value) in BUILTINS.items())
     print("Volume range [min, max] in kg, over every execution path")
@@ -90,21 +106,25 @@ def show_volume(program):
 
 
 def show_dead_code(program):
+    """Print the dead code warnings."""
     found = dead_code(program)
     print("\n".join(found) if found else "No dead code")
 
 
 def cmd_volume(args):
+    """Show the volume ranges."""
     _, program, _ = load(args.file)
     show_volume(program)
 
 
 def cmd_dead_code(args):
+    """Show the code that never runs."""
     _, program, _ = load(args.file)
     show_dead_code(program)
 
 
 def cmd_analyze(args):
+    """Run both analyses."""
     _, program, _ = load(args.file)
     show_volume(program)
     print()
@@ -112,6 +132,7 @@ def cmd_analyze(args):
 
 
 def cmd_export(args):
+    """Write the program as a calendar."""
     source, program, _ = load(args.file)
     start = first_monday(args.start or date.today())
     text = to_ics(source, program, start, at=args.time, duration=args.duration)
@@ -128,6 +149,7 @@ def cmd_export(args):
 
 
 def cmd_from_ics(args):
+    """Get the program back from a calendar."""
     try:
         with open(args.file, encoding="utf-8", newline="") as f:
             source = from_ics(f.read())
@@ -160,6 +182,7 @@ def read_ast(path):
 
 
 def cmd_format(args):
+    """Write the program neatly laid out."""
     from .ast import pretty
     text = pretty(read_ast(args.file))
     if args.output:
@@ -171,6 +194,7 @@ def cmd_format(args):
 
 
 def cmd_ast(args):
+    """Draw the syntax tree."""
     from .ast_graph import find_session, to_dot
     from .checker import check_program
     program = read_ast(args.file)
@@ -190,19 +214,23 @@ def cmd_ast(args):
 
 
 def cmd_editor(args):
+    """Answer the VS Code extension."""
     from .editor import main as editor_main
     editor_main()
 
 
 def iso_date(text):
+    """Read a date like 2026-12-07."""
     return datetime.strptime(text, "%Y-%m-%d").date()
 
 
 def clock(text):
+    """Read a time like 18:30."""
     return datetime.strptime(text, "%H:%M").time()
 
 
 def main(argv=None):
+    """Work out which command was typed and run it."""
     ap = argparse.ArgumentParser(prog="liftplan", description="LiftPlan toolchain")
     sub = ap.add_subparsers(dest="command", required=True)
 
@@ -216,6 +244,12 @@ def main(argv=None):
                    help="output file: .dot, or .svg/.png/.pdf (needs Graphviz); "
                         "default: DOT on stdout, metrics on stderr")
     p.set_defaults(run=cmd_graph)
+
+    p = sub.add_parser("data-flow", help="data-flow graph: where each value comes from")
+    p.add_argument("file", help="LiftPlan program (.lp)")
+    p.add_argument("-o", "--output",
+                   help="output file: .dot, or .svg/.png/.pdf (needs Graphviz); default: DOT on stdout")
+    p.set_defaults(run=cmd_data_flow)
 
     p = sub.add_parser("volume", help="volume range [min, max] per session, week and program")
     p.add_argument("file", help="LiftPlan program (.lp)")

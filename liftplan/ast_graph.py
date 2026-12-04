@@ -1,9 +1,8 @@
-"""The AST drawn as a tree (DOT, for Graphviz): `python -m liftplan ast FILE -o x.svg`.
+"""Draws the AST for Graphviz: `python -m liftplan ast FILE -o x.svg`.
 
-One box per node, with its kind and its plain values (names, numbers,
-operators, and the type of each expression once it's checked); one arrow per child, labelled with the field it's in
-(`cond`, `then`, `body`, ...). Colours tell the three layers apart:
-the program's structure, statements and expressions.
+One box per node with its values (and its type, for expressions), one
+arrow per child labelled with its field (`cond`, `then`, ...). Colours
+separate structure, statements and expressions.
 """
 from dataclasses import fields, is_dataclass
 
@@ -21,6 +20,7 @@ COLOURS = {
 
 
 def layer(node):
+    """Which colour a node gets."""
     if isinstance(node, STRUCTURE):
         return "structure"
     if isinstance(node, EXPRESSIONS):
@@ -31,6 +31,7 @@ def layer(node):
 
 
 def _escape(text):
+    """Make text safe to put inside a DOT label."""
     return str(text).replace("\\", "\\\\").replace('"', '\\"')
 
 
@@ -89,6 +90,7 @@ def children(node):
 
 
 def to_dot(root):
+    """The tree as Graphviz DOT text."""
     out = ["digraph AST {",
            '  node [shape=box, style="rounded,filled", fontname="Helvetica", fontsize=11];',
            '  edge [fontname="Helvetica", fontsize=9, color="#555555", fontcolor="#555555"];',
@@ -96,6 +98,7 @@ def to_dot(root):
     counter = 0
 
     def visit(node):
+        """Draw a node and everything under it."""
         nonlocal counter
         me = f"n{counter}"
         counter += 1
@@ -112,6 +115,7 @@ def to_dot(root):
 
 
 def find_session(program, name):
+    """The session with this name, or None."""
     for decl in program.decls:
         if isinstance(decl, ast.Routine):
             for week in decl.weeks:

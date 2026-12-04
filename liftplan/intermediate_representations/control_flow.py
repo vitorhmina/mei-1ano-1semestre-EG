@@ -34,6 +34,7 @@ DECISIONS = {"branch", "loop"}
 
 @dataclass
 class Session:
+    """A session and the nodes that belong to it."""
     routine: str
     week: int
     day: str
@@ -49,6 +50,7 @@ class Session:
 
 @dataclass(eq=False)
 class Node:
+    """One box of the graph."""
     id: int
     kind: str
     label: str = ""
@@ -59,6 +61,7 @@ class Node:
 
 @dataclass
 class Edge:
+    """One arrow of the graph."""
     src: int
     dst: int
     kind: str
@@ -66,6 +69,8 @@ class Edge:
 
 
 class ControlFlowGraph:
+    """The whole graph."""
+
     def __init__(self, program):
         self.program = program
         self.nodes = {}         # id -> Node
@@ -75,9 +80,11 @@ class ControlFlowGraph:
         self.end = None
 
     def succ(self, node_id):
+        """The arrows that leave a node."""
         return [e for e in self.edges if e.src == node_id]
 
     def pred(self, node_id):
+        """The arrows that reach a node."""
         return [e for e in self.edges if e.dst == node_id]
 
     def reachable(self, node_id, forward=True):
@@ -110,6 +117,7 @@ class _GraphBuilder:
         self.loops = []         # headers of the loops we're inside (for back edges)
 
     def new_node(self, kind, **attrs):
+        """Add a node, and put it in the current session."""
         node_id = len(self.graph.nodes) + 1
         self.graph.nodes[node_id] = Node(node_id, kind, session=self.session, **attrs)
         if self.session:
@@ -117,6 +125,7 @@ class _GraphBuilder:
         return node_id
 
     def connect(self, open_ends, target):
+        """Link the open ends to a node."""
         for source_id, kind in open_ends:
             is_back_edge = target in self.loops
             self.graph.edges.append(Edge(source_id, target, kind, back=is_back_edge))
@@ -140,6 +149,7 @@ class _GraphBuilder:
         return open_ends
 
     def if_statement(self, stmt, open_ends):
+        """Add an if, with a path for true and one for false."""
         branch = self.new_node("branch", label=ast.statement_text(stmt), stmt=stmt)
         self.connect(open_ends, branch)
 
@@ -152,6 +162,7 @@ class _GraphBuilder:
         return ends
 
     def loop_statement(self, stmt, open_ends):
+        """Add a loop: its body goes back to the top, until it's done."""
         header = self.new_node("loop", label=ast.statement_text(stmt), stmt=stmt)
         self.connect(open_ends, header)
 
@@ -163,6 +174,7 @@ class _GraphBuilder:
         return [(header, "exit")]
 
     def build(self, program):
+        """Add the whole program, in the order it runs."""
         self.graph = ControlFlowGraph(program.name)
         self.graph.start = self.new_node("start", label=f"program {program.name}")
         open_ends = [(self.graph.start, "seq")]
@@ -186,6 +198,7 @@ class _GraphBuilder:
         return self.graph
 
     def session_graph(self, session, block, open_ends):
+        """Add one session, between its own entry and exit."""
         self.session = session
         session.entry = self.new_node("entry", label="entry")
         self.connect(open_ends, session.entry)
@@ -216,6 +229,7 @@ def metrics(graph, session=None):
 
 
 def metrics_table(graph):
+    """The metrics of every session as a text table."""
     rows = [(session.title, *metrics(graph, session)) for session in graph.sessions]
     rows.append(("whole program", *metrics(graph)))
     width = max(len(row[0]) for row in rows)
@@ -268,10 +282,12 @@ CLUSTER_STYLE = {
 
 
 def _escape(text):
+    """Make text safe to put inside a DOT label."""
     return text.replace("\\", "\\\\").replace('"', '\\"')
 
 
 def _node_dot(node):
+    """One node as DOT text."""
     if node.kind == "block":
         # one line per statement, with its line number; \l left-aligns in Graphviz
         label = ""

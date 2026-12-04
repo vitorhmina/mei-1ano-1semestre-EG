@@ -3,7 +3,7 @@
     grammar.lark, parser.py   the grammar and the Lark parser
     ast.py, ast_graph.py      the AST, its pretty-printer and its drawing
     checker.py                semantic checks; fills in the AST
-    flow_graph/               flow graphs of a program (the control-flow graph)
+    intermediate_representations/   the control-flow and data-flow graphs
     analysis/                 static analyses: volume range and dead code
     calendar_export/          export to a calendar (.ics) and back
     cli.py                    the command line (python -m liftplan)
@@ -16,7 +16,7 @@ analyses, export, editor) works on the checked AST. `elaborate` does the
 whole front end in one call.
 """
 from .analysis.volume_range import volume_ranges
-from .flow_graph.control_flow import build_control_flow_graph
+from .intermediate_representations.control_flow import build_control_flow_graph
 from . import ast
 from .checker import check, elaborate
 from .parser import parser
