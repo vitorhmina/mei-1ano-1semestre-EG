@@ -62,6 +62,12 @@ whole program                                19   24    6    7
 
 Com o [Graphviz](https://graphviz.org/) instalado, `-o out/leg_day.svg` (ou `.png`, `.pdf`) desenha logo o grafo. Sem `-o`, o DOT vai para o ecrã.
 
+Grafo de fluxo de dados, que mostra de onde vem cada valor (Secção 6.4):
+
+```bash
+python -m liftplan data-flow examples/leg_day.lp -o out/leg_day_dfg.png
+```
+
 Análises estáticas: cada uma pode correr sozinha, ou as duas juntas com `analyze`:
 
 ```bash
@@ -139,10 +145,11 @@ liftplan/                   pacote Python
   editor/                   integração com o VS Code
     __init__.py             o que a extensão pede: erros, avisos, estrutura e volumes em JSON
     vscode-extension/       a extensão (TypeScript e gramática TextMate)
-  flow_graph/               grafos do programa (representação intermédia)
+  intermediate_representations/   grafos construídos a partir da AST
     control_flow.py         grafo de fluxo de controlo (CFG): ordem de execução, métricas e DOT
+    data_flow.py            grafo de fluxo de dados (DFG): de onde vem cada valor
   analysis/                 análises estáticas
-    dataflow.py             análise de fluxo de dados sobre o CFG, usada pelas duas análises
+    graph_walk.py           análise de fluxo de dados sobre o CFG, usada pelas duas análises
     volume_range.py         intervalo de volume (interpretação abstrata)
     dead_code.py            código morto: ramos e ciclos que nunca correm
   calendar_export/          transformação: exportação para calendário
@@ -152,8 +159,8 @@ examples/                   programas LiftPlan (.lp) de exemplo, válidos e com 
 tests/                      testes (pytest)
 docs/
   attribute_grammar.lark    especificação completa da gramática de atributos
-  images/                   figuras do relatório (AST e CFG)
-  fase1/                    entrega da Fase 1 (relatório em PDF e apresentação)
+  images/                   figuras do relatório
+  fase1/                    relatório da Fase 1 em PDF
 TODO.md                     o que falta fazer na Parte II
 ```
 
@@ -186,7 +193,8 @@ TODO.md                     o que falta fazer na Parte II
    - 6.1 Arquitetura
    - 6.2 Árvore de sintaxe abstrata (AST)
    - 6.3 Grafo de fluxo de controlo (CFG)
-   - 6.4 Escolha das representações
+   - 6.4 Grafo de fluxo de dados (DFG)
+   - 6.5 Escolha das representações
 7. Análise Estática
    - 7.1 Intervalo de volume
    - 7.2 Código morto
@@ -232,7 +240,7 @@ A linguagem tem quatro tipos (`int`, `float`, `bool` e `string`). Um `int` pode 
 
 ## 1.3 Exemplos de programas válidos
 
-O primeiro exemplo é o plano de ginásio de uma pessoa comum: três treinos por semana (peito e tríceps à segunda, costas e bíceps à quarta, pernas e ombros à sexta), durante duas semanas. As cargas de trabalho do supino e do agachamento são variáveis globais, e uma regra simples faz a progressão: se a série soube a pouco (`last_rpe <= 7.0`), a carga sobe para o treino seguinte. As cargas das semanas 2 sobem à mão (20 → 22 kg, 50 → 52.5 kg, ...), e os abdominais no fim do treino de pernas são um `circuit`.
+O primeiro exemplo é o plano de ginásio de uma pessoa comum: três treinos por semana (peito e tríceps à segunda, costas e bíceps à quarta, pernas e ombros à sexta), durante duas semanas. As cargas de trabalho do supino e do agachamento são variáveis globais, e uma regra simples faz a progressão: se a série soube a pouco (`last_rpe <= 7.0`), a carga sobe para o treino seguinte. As outras cargas da semana 2 sobem à mão (20 → 22 kg, 50 → 52.5 kg, ...), e os abdominais no fim do treino de pernas são um `circuit`.
 
 ```text
 program MyGymPlan {
@@ -518,10 +526,10 @@ A gramática do Capítulo 2 só verifica a **forma** de um programa. Não sabe, 
 | | Só variáveis podem receber um novo valor. `do` só aceita exercícios, e um exercício não é um valor. |
 | Tipos | O valor inicial ou atribuído tem o tipo da variável (um `int` serve onde se espera um `float`). |
 | | `sets` e `reps` são inteiros; `load`, `rpe` e `rest` são números. |
-| Unidades | A carga só aceita unidades de massa (`kg`, `lb`) e o descanso só unidades de tempo (`s`, `min`). |
 | | A condição de um `if` é `bool`; o número de repetições de `repeat` e `circuit` é inteiro. |
 | | Contas só com números, `and`/`or`/`not` só com `bool`, atributos de exercício são texto. |
 | | `<`, `<=`, `>`, `>=` exigem números; `==` e `!=` aceitam também dois valores do mesmo tipo. |
+| Unidades | A carga só aceita unidades de massa (`kg`, `lb`) e o descanso só unidades de tempo (`s`, `min`). |
 | Valores | Não se divide por uma constante igual a zero. Um `rpe` conhecido está entre 1 e 10. |
 | Estrutura | As semanas são numeradas 1, 2, 3, ... por ordem. |
 | | Cada dia aparece no máximo uma vez por semana; os nomes das sessões de um dia são diferentes. |
@@ -703,7 +711,7 @@ A gramática de atributos foi implementada em Python (`liftplan/checker.py`). Na
 - Em vez de `valid`, guarda uma lista de erros com a posição de cada um (linha e coluna), o que mostra vários erros de uma vez.
 - **Completa a AST**: cada expressão fica com o seu tipo (`type`), e cada nome, atribuição e `do` fica ligado à declaração a que se refere (`decl`), segundo as regras de âmbito (uma variável local esconde a global com o mesmo nome). As ferramentas seguintes usam estas ligações em vez de procurarem os nomes outra vez.
 
-A nova versão dá os mesmos erros, nas mesmas posições, que a anterior sobre a árvore do Lark; isso foi comparado nos exemplos e em programas com cada tipo de erro. A comparação encontrou um erro antigo: `rpe "hard"` fazia a verificação falhar em vez de dar um erro, e agora dá `rpe must be numeric`. Os testes `tests/test_checker_ast.py` verificam os tipos e as ligações às declarações.
+A nova versão dá os mesmos erros, nas mesmas posições, que a anterior sobre a árvore do Lark; isso foi comparado nos exemplos e em programas com cada tipo de erro. A comparação encontrou um erro antigo: `rpe "hard"` fazia a verificação falhar em vez de dar um erro, e agora dá `rpe must be numeric`.
 
 ---
 
@@ -738,7 +746,11 @@ A nova versão dá os mesmos erros, nas mesmas posições, que a anterior sobre 
 
 ## 4.3 Limitações
 
-Não se podem reutilizar sessões, as chaves dos atributos de `exercise` não são validadas e o volume é só um mínimo, porque ignora valores conhecidos apenas na execução.
+Na Parte I havia três limitações:
+
+- Não se podem reutilizar sessões. Continua assim.
+- As chaves dos atributos de `exercise` não eram verificadas. Agora são (Secção 5.2).
+- O volume era só um mínimo, porque ignora valores conhecidos apenas na execução. Agora há também um intervalo com o mínimo e o máximo (Secção 7.1).
 
 ---
 
@@ -775,8 +787,6 @@ rest : "rest" expr unitopt ";"
 ER { rest.valid = expr.valid and numeric(expr.type)
                   and (unitopt.unit is None or unitopt.unit in TIME); }
 ```
-
-Testes: `tests/test_units.py`.
 
 ## 5.2 Atributos dos exercícios
 
@@ -831,41 +841,23 @@ ER { attr.key   = str(ID);
                        or expr.cv in ATTRS[attr.key]); }
 ```
 
-Testes: `tests/test_exercises.py`.
-
 ---
 
 # 6 Representações Intermédias
 
-Entre o texto de um programa e as ferramentas que o usam há três representações: a árvore do Lark, a árvore de sintaxe abstrata (AST) e o grafo de fluxo de controlo (CFG). Cada uma serve uma parte do trabalho.
+Entre o texto de um programa e as ferramentas que o usam há quatro representações: a árvore do Lark, a árvore de sintaxe abstrata (AST), o grafo de fluxo de controlo (CFG) e o grafo de fluxo de dados (DFG). Cada uma serve uma parte do trabalho.
 
 ## 6.1 Arquitetura
 
-```mermaid
-flowchart LR
-    src["programa .lp"] --> parser["parser<br/>(Lark, LALR)"]
-    parser --> lark["árvore do Lark"]
-    lark --> toast["to_ast"]
-    toast --> ast["AST"]
-    ast --> checker["verificação<br/>semântica"]
-    checker --> checked["AST verificada<br/>(tipos, declarações)"]
-    checked --> cfg["CFG"]
-    cfg --> dataflow["fluxo de dados"]
-    dataflow --> volume["intervalo de volume"]
-    dataflow --> dead["código morto"]
-    checked --> sheet["ficha de treino<br/>e .ics"]
-    ast --> format["format<br/>(pretty-printer)"]
-    checked --> cli["CLI e<br/>extensão VS Code"]
-    volume --> cli
-    dead --> cli
-```
+![Arquitetura do LiftPlan](docs/images/architecture.png)
 
-*Figura 1: Da fonte às ferramentas.*
+*Figura 1: Do programa aos resultados. A azul, a análise do programa; a amarelo, os grafos; a verde, as análises estáticas; a roxo, a transformação.*
 
 - **Parser** (`liftplan/parser.py`): o Lark gera um analisador LALR(1) a partir da gramática (Capítulo 2). A árvore que devolve só é usada para construir a AST.
 - **AST** (`liftplan/ast.py`): construída pela classe `ToAst`, um `Transformer` do Lark (Secção 6.2).
 - **Verificação semântica** (`liftplan/checker.py`): percorre a AST, assinala os erros (Capítulo 3) e completa-a com os tipos e as declarações (Secção 3.5).
-- **CFG** (`liftplan/flow_graph/control_flow.py`): construído a partir da AST verificada (Secção 6.3). As duas análises estáticas correm sobre ele (Capítulo 7).
+- **CFG** (`liftplan/intermediate_representations/control_flow.py`): construído a partir da AST verificada (Secção 6.3). As duas análises estáticas correm sobre ele (Capítulo 7).
+- **DFG** (`liftplan/intermediate_representations/data_flow.py`): construído a partir do CFG (Secção 6.4).
 - **Ferramentas**: a ficha de treino e a exportação para calendário (Capítulo 8) e o `format` partem da AST; a linha de comandos e a extensão do VS Code (Capítulo 9) mostram os resultados.
 
 O comando `python -m liftplan` passa por estes passos pela mesma ordem, e a função `elaborate` faz numa só chamada a parte até à AST verificada.
@@ -890,7 +882,7 @@ A Figura 2 mostra a AST da sessão "Leg Day", com o tipo de cada expressão (`py
 
 *Figura 2: AST verificada da sessão "Leg Day" (`examples/leg_day.lp`). A azul, a estrutura do programa; a laranja, as instruções; a verde, as expressões, cada uma com o seu tipo; a cinzento, os blocos e as quantidades (carga ou descanso com a unidade).*
 
-**Evidência.** O *pretty-printer* (`pretty`, comando `format`) escreve uma AST de volta como código LiftPlan. Os testes (`tests/test_ast.py`) verificam que, para todos os exemplos, voltar a analisar o código escrito dá a mesma AST, e que escrever duas vezes dá o mesmo texto. As expressões só levam parênteses onde a precedência os exige, por isso há ainda um teste com 500 expressões geradas ao acaso, que voltam iguais depois de escritas e lidas outra vez. Os comentários não fazem parte da AST e perdem-se no `format`.
+O *pretty-printer* (`pretty`, comando `format`) escreve uma AST de volta como código LiftPlan. As expressões só levam parênteses onde a precedência os exige. Os comentários não fazem parte da AST e perdem-se no `format`.
 
 ## 6.3 Grafo de fluxo de controlo (CFG)
 
@@ -916,11 +908,26 @@ Para cada sessão calcula-se o número de nós `N`, de arestas `E`, de decisões
 
 **Evidência.** Os testes (`tests/test_control_flow.py`) verificam, para todos os exemplos, que `M` é sempre o número de decisões mais um, que todos os nós de uma sessão estão num caminho da entrada à saída, e que as arestas de retorno vão sempre para o cabeçalho de um ciclo. Verificam também a forma do grafo em casos pequenos: instruções seguidas num só bloco, um `if` sem `else` e as declarações globais antes da primeira sessão.
 
-## 6.4 Escolha das representações
+## 6.4 Grafo de fluxo de dados (DFG)
 
-- **A AST serve para tudo o que depende da estrutura do programa.** A verificação semântica segue os âmbitos (blocos dentro de blocos); a ficha de treino escreve cada `if` e cada ciclo como texto, por isso precisa de saber que instruções formam cada ramo e cada corpo; o *pretty-printer* reescreve o programa. Com as ligações às declarações, a AST já tem também a informação de definição e uso: cada leitura de uma variável aponta para a sua declaração.
+O CFG mostra a ordem das instruções; o DFG mostra de onde vem cada valor. Há uma aresta de uma instrução que dá um valor a uma variável para cada instrução que pode ler esse valor. Se houver um `if` ou um ciclo pelo meio, o valor pode vir de vários sítios, e há uma aresta de cada um.
+
+Para o construir, percorre-se o CFG e guarda-se, em cada ponto, que instrução deu o último valor a cada variável (definições que chegam, *reaching definitions*). Uma nova atribuição substitui a anterior, e onde dois caminhos se encontram ficam as atribuições dos dois. Repete-se até nada mudar, porque um ciclo leva valores de uma volta para a seguinte.
+
+![DFG do programa LegDay](docs/images/leg_day_dfg.png)
+
+*Figura 4: DFG de `examples/leg_day.lp` (`python -m liftplan data-flow examples/leg_day.lp -o leg_day_dfg.png`). A branco, as instruções que dão valores; a verde, os exercícios; a amarelo, as decisões; a azul, os valores que o atleta dá durante o treino.*
+
+Na Figura 4, a carga do agachamento (linha 18) pode vir de quatro sítios: o peso normal (linha 12), o peso mais leve para quem está cansado (linha 15), ou o ajuste feito na volta anterior, para baixo (linha 20) ou para cima (linha 22).
+
+**Limitações.** O grafo conta com todos os caminhos do CFG, mesmo os que têm uma condição impossível, por isso pode ter arestas a mais.
+
+## 6.5 Escolha das representações
+
+- **A AST serve para tudo o que depende da estrutura do programa.** A verificação semântica segue os âmbitos (blocos dentro de blocos); a ficha de treino escreve cada `if` e cada ciclo como texto, por isso precisa de saber que instruções formam cada ramo e cada corpo; o *pretty-printer* reescreve o programa.
 - **O CFG serve para as análises que dependem do fluxo.** O intervalo de volume depende de que ramo corre e de quantas voltas dá cada ciclo, e o código morto é, por definição, uma pergunta sobre as arestas que nunca podem ser seguidas. As duas são análises de fluxo de dados para a frente sobre o CFG (Capítulo 7).
-- **Não há grafo de dependências de dados nem PDG.** Um grafo de dados liga cada valor ao sítio onde é lido, mas perde as condições e o número de voltas dos ciclos, que são exatamente o que as duas análises precisam. Seria útil para perguntas sobre os próprios valores, como "este valor nunca é usado", que este trabalho não faz; e as ligações de definição e uso já estão na AST.
+- **O DFG serve para perguntas sobre os valores**, como "de onde vem a carga deste exercício?". A AST só liga cada variável à sua declaração, e não à atribuição que lhe deu o valor. As duas análises não usam o DFG, porque ele não guarda as condições nem o número de voltas dos ciclos, de que elas precisam.
+- **Não há grafo de dependências do programa (PDG).** Juntaria as dependências de dados às de controlo, mas nenhuma das ferramentas precisa das duas ao mesmo tempo.
 
 ---
 
@@ -930,9 +937,9 @@ Para cada sessão calcula-se o número de nós `N`, de arestas `E`, de decisões
 
 **Propósito.** O volume garantido da Parte I (Secção 3.4) é só um mínimo e é pessimista: uma carga que depende de uma variável conta como 0, e um `if` sem `else` também. Esta análise calcula, para cada sessão, semana e para o programa, um intervalo **[mín, máx]** que contém o volume de *qualquer* execução. Com ele, um treinador sabe quanto trabalho o plano pode pedir no melhor e no pior caso, consoante o `last_rpe` e a `fatigue` do atleta.
 
-**Abordagem.** Interpretação abstrata com o domínio dos intervalos, feita como uma **análise de fluxo de dados para a frente sobre o CFG**, o grafo de fluxo de controlo que o comando `graph` desenha (`liftplan/analysis/dataflow.py`, com os valores e as regras em `liftplan/analysis/volume_range.py`). O CFG é o ponto de partida: os estados abstratos percorrem as suas arestas, desde o nó `start`, passando pelas sessões pela ordem do calendário (as arestas `calendar`), até ao nó `end`.
+**Abordagem.** O programa é percorrido com **intervalos em vez de números**: se uma carga pode ser 60 ou 62.5, vale `[60.0, 62.5]`. A esta técnica chama-se interpretação abstrata. O percurso segue o CFG, do início ao fim do programa, com as sessões pela ordem do calendário (`liftplan/analysis/graph_walk.py`); os valores e as regras estão em `liftplan/analysis/volume_range.py`.
 
-Um estado diz o que se sabe num ponto do programa: o valor abstrato de cada variável e o volume feito até ali na sessão. As variáveis são identificadas pela sua declaração, através das ligações que a verificação semântica deixa na AST (Secção 3.5): uma variável local e uma global com o mesmo nome são variáveis diferentes.
+Em cada ponto guarda-se um **estado**: o que cada variável pode valer e o volume feito até ali na sessão. Uma variável local e uma global com o mesmo nome são variáveis diferentes.
 
 | Valor | Abstração |
 |---|---|
@@ -947,9 +954,9 @@ Um estado diz o que se sabe num ponto do programa: o valor abstrato de cada vari
 | `loop` | Na primeira chegada, calcula o número de voltas `N`. A aresta do corpo só é seguida enquanto ainda pode haver mais uma volta, e a de saída a partir do mínimo de voltas |
 | `entry` / `exit` | O volume começa em 0 em cada sessão; à saída, é o volume da sessão |
 
-O algoritmo é o habitual (*worklist*): cada estado que chega a um nó é propagado pelas arestas que podem ser seguidas, e onde dois caminhos se encontram no mesmo nó os estados são **juntos** (cada variável fica com a união, o menor intervalo que contém ambos, e o volume também). Repete-se até nada mudar.
+Cada nó atualiza o estado e passa-o aos nós seguintes. Onde dois caminhos se encontram, os estados **juntam-se**: se num a carga é 60 e no outro 62.5, fica `[60.0, 62.5]`. Repete-se até nada mudar.
 
-Há uma particularidade: **os ciclos são seguidos volta a volta**. Se os estados de todas as voltas se juntassem no cabeçalho do ciclo, a carga de um agachamento que sobe 2.5 kg por volta passaria a um intervalo largo logo na segunda volta. Como todos os ciclos da LiftPlan têm contagem, cada estado guarda também em que volta de cada ciclo está: o mesmo nó na volta 1 e na volta 2 são pontos diferentes, e o resultado é tão exato como desenrolar o ciclo. Os caminhos só se juntam onde se encontram de facto: depois de um `if`, ou depois de um ciclo que pode parar após diferentes números de voltas (`N` num intervalo `[a, b]`). Acima de 1000 voltas, o corpo é percorrido uma só vez, com as variáveis que nele mudam a "qualquer valor" (*widening*), e o volume dessa volta é multiplicado por `N`.
+**Os ciclos são seguidos volta a volta.** Num agachamento que sobe 2.5 kg por volta, sabe-se assim a carga de cada volta, em vez de um só intervalo largo para todas. Isto é possível porque todos os ciclos da LiftPlan têm contagem. Acima de 1000 voltas seria demasiado: o corpo é percorrido uma só vez, as variáveis que nele mudam passam a "qualquer valor" (*widening*) e o volume dessa volta é multiplicado pelo número de voltas.
 
 O volume de cada semana e do programa é a soma dos intervalos das sessões.
 
@@ -957,7 +964,7 @@ O volume de cada semana e do programa é a soma dos intervalos das sessões.
 
 **Resultados.** No programa `MyGymPlan` (`examples/gym_split.lp`), o volume garantido não contava as séries de supino e de agachamento, porque as cargas são variáveis. A análise sabe que na semana 1 `bench_weight` vale 60.0 e `squat_weight` 70.0, por isso essas sessões ficam com um valor exato ("Chest & Triceps": `1500 + 4*8*60.0` = **3420.0**). Depois do `if`, cada carga pode ter subido ou não, e na semana 2 a série vale `4*8*[60.0, 62.5]`: a sessão fica em **[3480.0, 3560.0]**, e a de pernas em `5256 + 4*8*[70.0, 75.0]` = **[7496.0, 7656.0]**. No exemplo `leg_day.lp`, a carga do agachamento muda dentro de um `repeat` consoante o `last_rpe`, e há um `circuit` dentro de um `if` sem `else` (só se faz quando o atleta não está cansado, `tired` falso). O resultado, **[1800.0, 5060.0]**, é exato: o mínimo é o caminho cansado, com a carga a descer (`8 * (80 + 75 + 70)`), e o máximo o caminho normal, com a carga a subir e o circuito (`8 * (100 + 102.5 + 105) + 2600`).
 
-**Evidência.** Além de testes com valores calculados à mão, `tests/test_volume_range.py` executa o programa com valores concretos aleatórios de `last_rpe` e `fatigue` (300 execuções por exemplo, cada uma um só caminho) e verifica que o volume de cada execução fica sempre dentro do intervalo calculado sobre o CFG. A ficha de treino (Secção 8.1) aplica as mesmas regras percorrendo a AST, porque precisa de saber que instruções formam cada ramo e cada ciclo para os escrever como texto; `tests/test_dataflow.py` verifica que as duas formas dão os mesmos volumes, nos exemplos e em casos com `if`, ciclos encadeados, contagens em intervalo, *widening* e variáveis locais que escondem globais.
+**Evidência.** Além de testes com valores calculados à mão, `tests/test_volume_range.py` executa o programa com valores concretos aleatórios de `last_rpe` e `fatigue` (300 execuções por exemplo, cada uma um só caminho) e verifica que o volume de cada execução fica sempre dentro do intervalo calculado sobre o CFG. A ficha de treino (Secção 8.1) aplica as mesmas regras percorrendo a AST, porque precisa de saber que instruções formam cada ramo e cada ciclo para os escrever como texto.
 
 **Limitações.**
 
@@ -984,7 +991,7 @@ Uma aresta conta como seguida se o for em pelo menos uma das vezes que o nó é 
 
 **Pressupostos.** Os mesmos da Secção 7.1: `last_rpe` em [1, 10], `fatigue` em [0, 10], e um programa sem erros semânticos.
 
-**Resultados.** Os três exemplos válidos não têm código morto. O rascunho `examples/dead_code.lp` tem três casos (`python -m liftplan dead-code examples/dead_code.lp`):
+**Resultados.** Os exemplos `gym_split`, `home_workout` e `leg_day` não têm código morto. O rascunho `examples/dead_code.lp` tem três casos (`python -m liftplan dead-code examples/dead_code.lp`):
 
 ```text
 program Draft {
@@ -1095,6 +1102,17 @@ A ficha de treino tem testes próprios (o texto exato das sessões das Listagens
 
 # 9 Integração com Ferramentas
 
+A LiftPlan usa-se pela linha de comandos, que faz tudo, ou no VS Code, que mostra os erros, os avisos e os volumes enquanto se escreve. As duas formas usam o mesmo código, por isso dão os mesmos resultados. Na linha de comandos (`python -m liftplan <comando> ficheiro.lp`), há um comando para cada parte do projeto:
+
+| Para | Comandos |
+|---|---|
+| Verificar e arrumar o programa | `check`, `format` |
+| Ver as representações intermédias | `ast`, `graph` (CFG), `data-flow` (DFG) |
+| Correr as análises | `volume`, `dead-code`, `analyze` (as duas) |
+| Exportar para o calendário e voltar | `export`, `from-ics` |
+
+O início rápido, no princípio deste documento, tem um exemplo de cada um.
+
 ## 9.1 Extensão para o VS Code
 
 **Propósito.** A linha de comandos só mostra os erros depois de se gravar e correr o ficheiro. Num editor, quem escreve o plano vê logo o que está mal, onde está, e quanto volume cada sessão vai ter. A extensão (`liftplan/editor/vscode-extension/`) dá ao VS Code:
@@ -1110,8 +1128,6 @@ A ficha de treino tem testes próprios (o texto exato das sessões das Listagens
 - **Análise** (`src/extension.ts`): quando o ficheiro muda, a extensão espera que se pare de escrever (300 ms), envia o texto a `python -m liftplan editor` e mostra o JSON que recebe. Esse comando (`liftplan/editor/__init__.py`) usa o mesmo parser, a mesma verificação semântica e as mesmas análises da linha de comandos, por isso o editor e o CLI dão sempre os mesmos resultados. A extensão não analisa nada sozinha.
 
 Para o editor sublinhar o sítio exato do erro, não basta a linha. A verificação semântica passou a guardar, para cada erro, o nó ou *token* onde ele está (linha e coluna de início e de fim), e a análise de código morto devolve o `if` ou o ciclo a que cada aviso se refere. Um erro sobre uma construção que ocupa várias linhas (um `if`, uma sessão) fica sublinhado só na primeira. Nos erros de sintaxe, a mensagem diz o que se esperava naquele ponto (`unexpected '}'; expected ';', 'load', 'rpe'`). Se o programa tem erros, as análises não correm, porque partem de um programa válido; a estrutura continua a aparecer.
-
-**Evidência.** Os testes (`tests/test_editor.py`) verificam as posições dos erros de sintaxe e semânticos (o sublinhado cai exatamente sobre `equpment`), os três avisos de `examples/dead_code.lp`, a estrutura e o volume de `examples/leg_day.lp`, e que o comando lê o programa do *standard input* e escreve JSON.
 
 **Limitações.**
 
