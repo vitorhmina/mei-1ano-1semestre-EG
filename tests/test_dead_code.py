@@ -79,7 +79,7 @@ def test_dead_code_inside_dead_code_is_reported_once():
 
 
 def test_the_dead_code_example():
-    # the same output as in the README (section 7.2)
+    # the same output as in the report (section 7.2)
     assert dead((EXAMPLES / "dead_code.lp").read_text(encoding="utf-8")) == [
         "line 8: warning: the condition is always false, so this if never runs",
         "line 11: warning: the condition is always false, so only the else part runs",
