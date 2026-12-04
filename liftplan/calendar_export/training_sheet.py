@@ -432,7 +432,7 @@ class TrainingSheet(VolumeAnalysis):
         changes_weights = has(taken, ast.Assign)
         has_exercises = has(taken, ast.Perform)
         other_has_exercises = has(other, ast.Perform, ast.Rest)
-        if other_has_exercises and has_exercises:
+        if other_has_exercises and has(taken, ast.Perform, ast.Rest):
             # two different workouts, so a note isn't enough: write both
             when_taken = self.say(cond) if goes_then else self.say_not(cond)
             self.emit(f"If {when_taken}:")
@@ -445,7 +445,7 @@ class TrainingSheet(VolumeAnalysis):
         if other_lines:
             if len(other_lines) == 1 and not has(other, ast.Perform):
                 # short enough for one line, e.g. "If ...: add 2.5 kg to your bench weight"
-                instead = " instead" if changes_weights else ""
+                instead = " instead" if changes_weights and not other_lines[0].endswith(" instead") else ""
                 self.emit(f"If {when_other}: {lower_first(other_lines[0])}{instead}")
             else:
                 self.emit(f"If {when_other}:")

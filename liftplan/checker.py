@@ -1,4 +1,4 @@
-"""Semantic checker: the attribute grammar (docs/attribute_grammar.lark)
+"""Semantic checker: the attribute grammar (liftplan/attribute_grammar.lark)
 as code.
 
 One pass over the AST that finds the errors and fills in the tree for
@@ -160,8 +160,8 @@ class Checker:
                 allowed = ", ".join(units)
                 self.err(q.unit_pos, f"{what} needs a {kind} unit ({allowed}), not {q.unit}")
 
-        if value is None:
-            return None
+        if value is None or typ not in NUMERIC:
+            return None                 # `load "heavy"`: already reported, no volume
         return value * factor
 
     # --- program and declarations ---
@@ -295,6 +295,7 @@ class Checker:
         reps_type, reps = self.visit(perform.reps)
         if sets_type not in ("int", ERR) or reps_type not in ("int", ERR):
             self.err(perform.name_pos, "sets and reps must be integers")
+            sets = None                 # so it doesn't count for the volume
 
         load = 1                        # no load = bodyweight, counts as 1
         if perform.load is not None:

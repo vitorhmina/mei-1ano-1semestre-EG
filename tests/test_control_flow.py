@@ -8,7 +8,7 @@ from liftplan import build_control_flow_graph, check
 from liftplan.intermediate_representations.control_flow import find_dot, metrics, to_dot, write_graph
 
 EXAMPLES = Path(__file__).resolve().parent.parent / "examples"
-VALID = ["gym_split.lp", "home_workout.lp", "leg_day.lp"]
+VALID = ["gym_split.lp", "home_workout.lp", "leg_day.lp", "all_features.lp"]
 
 
 def example(name):
