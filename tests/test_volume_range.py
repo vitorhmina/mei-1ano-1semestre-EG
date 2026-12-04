@@ -9,7 +9,7 @@ from liftplan import check, parser, volume_ranges
 from liftplan.analysis.volume_range import LIMIT, Interval, VolumeAnalysis
 
 EXAMPLES = Path(__file__).resolve().parent.parent / "examples"
-VALID = ["gym_split.lp", "home_workout.lp", "leg_day.lp"]
+VALID = ["gym_split.lp", "home_workout.lp", "leg_day.lp", "all_features.lp"]
 
 
 def example(name):

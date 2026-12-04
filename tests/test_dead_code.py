@@ -23,7 +23,7 @@ def dead(src):
     return dead_code(parser.parse(src))
 
 
-@pytest.mark.parametrize("name", ["gym_split.lp", "home_workout.lp", "leg_day.lp"])
+@pytest.mark.parametrize("name", ["gym_split.lp", "home_workout.lp", "leg_day.lp", "all_features.lp"])
 def test_the_examples_have_no_dead_code(name):
     assert dead((EXAMPLES / name).read_text(encoding="utf-8")) == []
 
