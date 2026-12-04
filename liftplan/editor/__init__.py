@@ -8,8 +8,7 @@ The extension sends the text of the open file on stdin and gets JSON back:
      "symbols": [...],       the outline: program > routines > weeks > days > sessions
      "volumes": [...]}       volume range of each session, shown above it
 
-Positions are 1-based, like Lark's; the end column points just past the
-last character. The extension turns them into VS Code's 0-based ones.
+Lines and columns count from 1; the extension converts them for VS Code.
 """
 import json
 import sys
@@ -24,6 +23,8 @@ from ..parser import parser
 
 
 class Source:
+    """The file's text, to work out where to underline."""
+
     def __init__(self, text):
         self.lines = text.split("\n")
 
@@ -44,6 +45,7 @@ class Source:
 
 
 def diagnostic(span, message, phase, severity="error"):
+    """One error or warning, the way the extension expects it."""
     return {**span, "message": message, "phase": phase, "severity": severity}
 
 
@@ -63,6 +65,7 @@ def readable(terminal):
 
 
 def syntax_error(error, source):
+    """Turn Lark's error into a message people can read."""
     if isinstance(error, UnexpectedCharacters):
         span = {"line": error.line, "column": error.column,
                 "end_line": error.line, "end_column": error.column + 1}
@@ -92,6 +95,7 @@ def syntax_error(error, source):
 # ---- outline ----------------------------------------------------------------
 
 def symbol(name, detail, kind, node, source, children=()):
+    """One entry of the outline."""
     pos = node.pos
     return {"name": name, "detail": detail, "kind": kind,
             "range": {"line": pos.line, "column": pos.column,
@@ -101,6 +105,7 @@ def symbol(name, detail, kind, node, source, children=()):
 
 
 def outline(program, source):
+    """The program's structure, for VS Code's Outline panel."""
     found = []
     for decl in program.decls:
         if isinstance(decl, ast.VarDecl):
@@ -132,10 +137,12 @@ def session_nodes(program):
 
 
 def amount(x):
+    """A volume as text."""
     return f"{x:g}" if x != float("inf") else "unbounded"
 
 
 def volumes(program, source):
+    """The volume shown above each session."""
     nodes = session_nodes(program)
     found = []
     for s in volume_ranges(program).sessions:
@@ -151,6 +158,7 @@ def volumes(program, source):
 # ---- everything together ----------------------------------------------------
 
 def analyze(text):
+    """Everything the extension shows, for one version of the file."""
     source = Source(text)
     result = {"diagnostics": [], "symbols": [], "volumes": []}
     try:
@@ -180,5 +188,7 @@ def analyze(text):
 
 
 def main():
+    """Read the file's text and answer with JSON."""
+    # utf-8-sig drops the BOM PowerShell adds when you pipe a file in
     text = sys.stdin.buffer.read().decode("utf-8-sig")
     sys.stdout.write(json.dumps(analyze(text)))

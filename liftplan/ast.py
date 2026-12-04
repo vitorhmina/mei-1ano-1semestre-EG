@@ -1,25 +1,14 @@
 """The abstract syntax tree (AST) of a LiftPlan program.
 
-The parser gives a Lark tree: every node is a `Tree(data, children)`, so
-code that uses it has to know that the condition of an if is
-`children[0]` and that a `do` has a load if some child is a Tree called
-"load". The AST says the same with named fields: `stmt.cond`,
-`stmt.then`, `perform.load`. It also leaves out what only the syntax
-needs (keywords, `;`, brackets, the precedence layers of expressions).
+Lark's tree only has `children[0]`, `children[1]`, ...; the AST names
+things: `stmt.cond`, `stmt.then`, `perform.load`. Keywords, `;` and
+brackets are left out.
 
     source --parser--> Lark tree --to_ast--> AST --pretty--> source
 
-Every node keeps where it came from in the file (`pos`, and `name_pos`
-for the name of a declaration), for error messages and the editor.
-
-The semantic checker (checker.py) then fills in what the syntax alone
-doesn't say: the `type` of every expression, and for every name, `=` and
-`do`, the declaration it refers to (`decl`). The tools after the checker
-use those instead of looking names up again.
-
-Positions and the checker's notes don't count when two nodes are
-compared, so two programs are equal when they are written the same way,
-wherever they are in the file.
+Each node remembers where it is in the file (`pos`). The checker later
+adds the `type` of each expression and, for each name, the declaration
+it refers to (`decl`). Neither counts when comparing two trees.
 """
 from dataclasses import dataclass, field, fields, is_dataclass
 from typing import List, Optional, Union
@@ -31,9 +20,8 @@ from .parser import parser
 
 @dataclass(frozen=True)
 class Pos:
-    """Where something is in the file: line and column 1-based, the end just
-    past the last character; start and end are offsets in the text, to cut
-    out the exact source (comments included)."""
+    """Where something is in the file. Lines and columns count from 1;
+    start and end are character offsets, to cut out the exact text."""
     line: int
     column: int
     end_line: int
@@ -55,6 +43,7 @@ class Pos:
 
 
 def _pos():
+    """A position in the file; ignored when comparing nodes."""
     return field(default=None, compare=False, repr=False)
 
 
@@ -78,6 +67,7 @@ BUILTINS = {"last_rpe": Builtin("last_rpe", "float"), "fatigue": Builtin("fatigu
 
 @dataclass
 class IntLit:
+    """A whole number: `5`"""
     value: int
     pos: Optional[Pos] = _pos()
     type: Optional[str] = _note()
@@ -85,6 +75,7 @@ class IntLit:
 
 @dataclass
 class FloatLit:
+    """A decimal number: `2.5`"""
     value: float
     pos: Optional[Pos] = _pos()
     type: Optional[str] = _note()
@@ -92,6 +83,7 @@ class FloatLit:
 
 @dataclass
 class StrLit:
+    """Text: `"legs"`"""
     value: str                  # without the quotes
     pos: Optional[Pos] = _pos()
     type: Optional[str] = _note()
@@ -99,6 +91,7 @@ class StrLit:
 
 @dataclass
 class BoolLit:
+    """`true` or `false`"""
     value: bool
     pos: Optional[Pos] = _pos()
     type: Optional[str] = _note()
@@ -150,6 +143,7 @@ class VarDecl:
 
 @dataclass
 class Assign:
+    """`weight = weight + 2.5;`"""
     name: str
     value: Expr
     pos: Optional[Pos] = _pos()
@@ -181,18 +175,21 @@ class Perform:
 
 @dataclass
 class Rest:
+    """`rest 90 s;`"""
     time: Quantity
     pos: Optional[Pos] = _pos()
 
 
 @dataclass
 class Block:
+    """The statements between { and }."""
     stmts: List["Stmt"]
     pos: Optional[Pos] = _pos()
 
 
 @dataclass
 class If:
+    """`if (cond) { then } else { otherwise }`"""
     cond: Expr
     then: Block
     otherwise: Optional[Block] = None
@@ -222,6 +219,7 @@ Stmt = Union[VarDecl, Assign, Perform, Rest, If, Repeat, Circuit]
 
 @dataclass
 class Attribute:
+    """`category: "legs"`"""
     key: str
     value: Expr
     pos: Optional[Pos] = _pos()
@@ -230,6 +228,7 @@ class Attribute:
 
 @dataclass
 class Exercise:
+    """`exercise Squat { category: "legs" }`"""
     name: str
     attributes: List[Attribute]
     pos: Optional[Pos] = _pos()
@@ -238,6 +237,7 @@ class Exercise:
 
 @dataclass
 class Session:
+    """`session "Leg Day" { ... }`"""
     name: str                   # without the quotes
     body: Block
     pos: Optional[Pos] = _pos()
@@ -246,6 +246,7 @@ class Session:
 
 @dataclass
 class Day:
+    """`monday { ... }`"""
     name: str                   # monday ... sunday
     sessions: List[Session]
     pos: Optional[Pos] = _pos()
@@ -254,6 +255,7 @@ class Day:
 
 @dataclass
 class Week:
+    """`week 1 { ... }`"""
     number: int
     days: List[Day]
     pos: Optional[Pos] = _pos()
@@ -262,6 +264,7 @@ class Week:
 
 @dataclass
 class Routine:
+    """`routine Gym { ... }`"""
     name: str
     weeks: List[Week]
     pos: Optional[Pos] = _pos()
@@ -273,6 +276,7 @@ Decl = Union[VarDecl, Exercise, Routine]
 
 @dataclass
 class Program:
+    """The whole file: `program MyPlan { ... }`"""
     name: str
     decls: List[Decl]
     pos: Optional[Pos] = _pos()
@@ -325,8 +329,8 @@ class _Rpe:
 
 @v_args(meta=True)
 class ToAst(Transformer):
-    """Turns the Lark tree into the AST, bottom-up: each method gets its
-    children already turned into AST nodes (tokens stay tokens)."""
+    """Turns the Lark tree into the AST, from the leaves up. Each method
+    is named after a grammar rule and gets its children already converted."""
 
     def start(self, meta, children):
         name, *decls = children
@@ -373,6 +377,7 @@ class ToAst(Transformer):
         return Assign(str(name), value, Pos.of(meta), Pos.of(name))
 
     def perform(self, meta, children):
+        """After sets and reps come the load and the rpe, both optional."""
         name, sets, reps, *extra = children
         load = next((x for x in extra if isinstance(x, Quantity)), None)
         rpe = next((x.value for x in extra if isinstance(x, _Rpe)), None)
@@ -389,6 +394,7 @@ class ToAst(Transformer):
 
     @staticmethod
     def _quantity(meta, children):
+        """A value and its unit, if it has one."""
         value, *unit = children
         if unit:
             return Quantity(value, str(unit[0]), Pos.of(meta), Pos.of(unit[0]))
@@ -409,6 +415,7 @@ class ToAst(Transformer):
     # expressions
 
     def _binary(op):
+        """Makes the method for an operator, since they all work the same way."""
         def method(self, meta, children):
             left, *_, right = children              # rel, plus, ... keep the operator token
             return Binary(op or str(children[1]), left, right, Pos.of(meta))
@@ -459,12 +466,9 @@ def parse(source):
 
 
 # ---- back to source ---------------------------------------------------------
-#
-# The pretty-printer writes the AST as LiftPlan source, in the layout of the
-# examples. Comments aren't in the AST, so they're lost. Brackets in
-# expressions aren't either: they're put back only where the precedence
-# needs them, so `(a * b) + c` comes back as `a * b + c` (the one exception
-# is `not`, below).
+# Writes the AST as LiftPlan code, laid out like the examples. Comments are
+# lost, and brackets only come back where they're needed: `(a * b) + c`
+# becomes `a * b + c`.
 
 PRECEDENCE = {"or": 1, "and": 2, "not": 3,
               "==": 4, "!=": 4, "<": 4, "<=": 4, ">": 4, ">=": 4,
@@ -475,6 +479,7 @@ INDENT = "    "
 
 
 def precedence(expr):
+    """What's worked out first: the higher the number, the sooner."""
     if isinstance(expr, Binary):
         return PRECEDENCE[expr.op]
     if isinstance(expr, Unary):
@@ -492,6 +497,7 @@ def number(value):
 
 
 def expression(expr):
+    """An expression as text."""
     if isinstance(expr, IntLit):
         return str(expr.value)
     if isinstance(expr, FloatLit):
@@ -511,9 +517,8 @@ def expression(expr):
     if isinstance(expr, Binary):
         here = precedence(expr)
         left, right = expression(expr.left), expression(expr.right)
-        # the operators are left-associative: a - b - c is (a - b) - c, so the
-        # right side needs brackets at the same level; comparisons can't be
-        # chained at all, so there both sides do
+        # a - b - c means (a - b) - c, so a right side at the same level
+        # needs brackets; comparisons can't be chained, so both sides do
         if precedence(expr.left) < here or (here == 4 and precedence(expr.left) == 4):
             left = f"({left})"
         if precedence(expr.right) <= here:
@@ -523,10 +528,12 @@ def expression(expr):
 
 
 def _quantity(q):
+    """A load or rest time as text: `100 kg`"""
     return expression(q.value) + (f" {q.unit}" if q.unit else "")
 
 
 def _block(block, depth, out):
+    """Write a block, one indented statement per line."""
     out[-1] += " {"
     for stmt in block.stmts:
         _statement(stmt, depth + 1, out)
@@ -534,6 +541,7 @@ def _block(block, depth, out):
 
 
 def _statement(stmt, depth, out):
+    """Write one statement; `out` is the list of lines so far."""
     pad = INDENT * depth
     if isinstance(stmt, VarDecl):
         keyword = "const" if stmt.const else "var"
