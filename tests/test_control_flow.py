@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 from liftplan import build_control_flow_graph, check
-from liftplan.flow_graph.control_flow import find_dot, metrics, to_dot, write_graph
+from liftplan.intermediate_representations.control_flow import find_dot, metrics, to_dot, write_graph
 
 EXAMPLES = Path(__file__).resolve().parent.parent / "examples"
 VALID = ["gym_split.lp", "home_workout.lp", "leg_day.lp"]
@@ -174,7 +174,7 @@ def test_sessions_follow_calendar_order_not_source_order():
 
 @pytest.mark.skipif(find_dot() is None, reason="Graphviz is not installed")
 def test_images_keep_characters_outside_the_windows_code_page(tmp_path):
-    # Graphviz reads UTF-8; on Windows Python would otherwise send cp1252 and fail on these
+    # Windows would send these as cp1252 and Graphviz would get garbage
     out = tmp_path / "g.svg"
     write_graph('digraph { a [label="Agachamento → Supino 💪"]; }', out)
     assert "Agachamento → Supino 💪" in out.read_text(encoding="utf-8")

@@ -1,16 +1,13 @@
-"""Export a LiftPlan program to an iCalendar file (.ics, RFC 5545), which
-Google Calendar, Apple Calendar and Outlook can import, and read it back.
+"""Exports a program to a calendar file (.ics) for Google Calendar, Apple
+Calendar or Outlook, and reads it back.
 
-Every session becomes an event on its date. Week 1 starts on the Monday we
-are given, and when there are several routines each one starts the Monday
-after the previous one ends. Events are all-day, unless a start time is given.
+Each session becomes an event on its date, starting from a given Monday;
+a second routine starts the Monday after the first one ends. The event
+text is the training sheet (training_sheet.py).
 
-Calendar apps only show the title and the description (see training_sheet.py). We also
-store the program itself in X-LIFTPLAN-* properties, which the apps ignore.
-from_ics() uses them to rebuild the program, taking the week and day of each
-session from the event's date. The tests check that the rebuilt program is
-the same as the original, which is our evidence that the export keeps the
-program's meaning.
+The program itself is also stored in X-LIFTPLAN-* lines, which calendar
+apps ignore. from_ics() rebuilds the program from them, and the tests
+check it comes back the same.
 """
 import re
 from collections import namedtuple
@@ -37,6 +34,7 @@ def escape(text):
 
 
 def unescape(text):
+    """Undo escape()."""
     def replace(match):
         char = match.group(1)
         return "\n" if char in "nN" else char
@@ -44,9 +42,8 @@ def unescape(text):
 
 
 def fold(line):
-    """Lines can be at most 75 bytes; longer ones carry on in the next line,
-    which starts with a space (RFC 5545 3.1). We count bytes, not characters,
-    and never cut a multi-byte character like "é" in half."""
+    """Split lines longer than 75 bytes; the rest goes on the next line,
+    after a space. Never cuts a character like "é" in half."""
     pieces = []
     current = ""
     for char in line:
@@ -218,6 +215,7 @@ def read_ics(text):
 
 
 def _date(value):
+    """"20261207" as a date."""
     return datetime.strptime(value[:8], "%Y%m%d").date()
 
 

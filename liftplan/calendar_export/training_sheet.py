@@ -43,6 +43,7 @@ def num(x):
 
 
 def show_range(interval, unit=""):
+    """"60 kg", or "60–62.5 kg" when it can vary."""
     if interval.lo == interval.hi:
         return num(interval.lo) + unit
     return f"{num(interval.lo)}–{num(interval.hi)}{unit}"
@@ -67,14 +68,17 @@ def words(name):
 
 
 def lower_first(text):
+    """"Add 5 kg" -> "add 5 kg", to go in the middle of a sentence."""
     return text[:1].lower() + text[1:]
 
 
 def known(value):
+    """Is it a number (or range) we can show?"""
     return isinstance(value, Interval) and math.isfinite(value.lo) and math.isfinite(value.hi)
 
 
 def is_one(value):
+    """Is it exactly 1?"""
     return isinstance(value, Interval) and value.lo == value.hi == 1
 
 
@@ -135,6 +139,7 @@ class _LoadRanges(VolumeAnalysis):
         self.loads = {}         # id(perform) -> (possible loads, how many times it ran)
 
     def Perform(self, perform, env):
+        """Remember the load, then work out the volume as usual."""
         if perform.load is not None:
             value = self.value(perform.load.value, env)
             if id(perform) in self.loads:
@@ -173,9 +178,11 @@ class TrainingSheet(VolumeAnalysis):
                     self.weights.add(name.name)
 
     def run(self, program=None):
+        """Write every session's sheet."""
         return super().run(self.program)
 
     def emit(self, line):
+        """Add a line to the sheet."""
         self.out.append(line)
 
     def capture(self, run):
@@ -214,6 +221,7 @@ class TrainingSheet(VolumeAnalysis):
         return text
 
     def say(self, expr):
+        """Put an expression into words."""
         if isinstance(expr, (ast.IntLit, ast.FloatLit)):
             return num(float(expr.value))
         if isinstance(expr, ast.StrLit):
@@ -256,6 +264,7 @@ class TrainingSheet(VolumeAnalysis):
         return "not " + self.say(expr)
 
     def comparison(self, left, op, right):
+        """Put a comparison into words, e.g. "the last set felt easy"."""
         numbers = (ast.IntLit, ast.FloatLit)
         # 7 < fatigue is the same as fatigue > 7, and the second one is easier to word
         if isinstance(left, numbers) and isinstance(right, ast.Name):
@@ -270,6 +279,7 @@ class TrainingSheet(VolumeAnalysis):
         return f"{self.say(left)} is " + COMPARE_WORDS[op].format(self.say(right))
 
     def show(self, value, unit=""):
+        """A value as text, or "?" if we don't know it."""
         return show_range(value, unit) if known(value) else "?"
 
     # --- sessions ---
@@ -293,6 +303,7 @@ class TrainingSheet(VolumeAnalysis):
     # --- statements ---
 
     def Perform(self, perform, env):
+        """Write an exercise, with its notes in brackets."""
         name = words(perform.exercise)
         sets = self.value(perform.sets, env)
         reps = self.value(perform.reps, env)
@@ -315,6 +326,7 @@ class TrainingSheet(VolumeAnalysis):
         return super().Perform(perform, env)
 
     def perform_line(self, name, sets, reps, load, notes, rounds=None, rest=None):
+        """The line of an exercise: "Squat: 3 × 8 @ 100 kg"."""
         if rounds is not None:
             line = f"{name}: {rounds} × {self.show(reps)}"
         elif is_one(sets):
@@ -343,6 +355,7 @@ class TrainingSheet(VolumeAnalysis):
         return f"{show_range(possible, ' ' + unit)} depending on earlier sessions"
 
     def Rest(self, rest, env):
+        """Write a rest: "Rest 90 s"."""
         unit = rest.time.unit or "s"
         self.emit(f"Rest {self.show(self.value(rest.time.value, env), ' ' + unit)}")
         return super().Rest(rest, env)
@@ -352,6 +365,7 @@ class TrainingSheet(VolumeAnalysis):
     # the thing to do ("use 80 kg as your squat weight instead").
 
     def VarDecl(self, decl, env):
+        """Create the variable, and remember it if it's about how you feel."""
         self.meanings.pop(decl.name, None)
         if decl.type == "bool" and self.about_the_athlete(decl.value):
             self.meanings[decl.name] = decl.value
@@ -360,12 +374,14 @@ class TrainingSheet(VolumeAnalysis):
         return super().VarDecl(decl, env)
 
     def Assign(self, assign, env):
+        """Change the variable."""
         self.meanings.pop(assign.name, None)
         if self.in_note:
             self.emit(self.setting(assign.name, assign.value, self.value(assign.value, env)))
         return super().Assign(assign, env)
 
     def setting(self, name, expr, value):
+        """Put a change of variable into words: "Add 2.5 kg to your bench weight"."""
         label = self.label(name)
         if name in self.weights:
             # w = w + 2.5 -> "add 2.5 kg", w = w - 5 -> "take 5 kg off"
@@ -383,6 +399,7 @@ class TrainingSheet(VolumeAnalysis):
         return f"Set {label} to {self.show(value)}"
 
     def If(self, stmt, env):
+        """Write what to do on an ordinary day, and the other option as a note."""
         cond = stmt.cond
         if not self.about_the_athlete(cond):
             # nothing to decide on the day, just write the branch that runs
@@ -409,6 +426,7 @@ class TrainingSheet(VolumeAnalysis):
             taken_lines, volume = self.capture(lambda: self.Block(taken, env))
 
         def has(block, *kinds):
+            """Is there any of this in the block?"""
             return block is not None and bool(ast.find_all(block, *kinds))
 
         changes_weights = has(taken, ast.Assign)
@@ -444,6 +462,7 @@ class TrainingSheet(VolumeAnalysis):
         return volume
 
     def Repeat(self, loop, env):
+        """Write a loop: one line if it's one exercise over and over, otherwise every round."""
         body = loop.body
         count = self.value(loop_count(loop), env)
         has_notes = any(self.about_the_athlete(s.cond) for s in ast.find_all(body, ast.If))
