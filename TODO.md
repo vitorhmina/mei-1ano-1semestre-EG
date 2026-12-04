@@ -29,4 +29,4 @@
 - [x] **3. Transformação:** exportação para calendário e reconstrução do programa (Capítulo 8)
 - [x] **4. Integração:** linha de comandos e extensão para o VS Code (Capítulo 9)
 - [x] **Relatório** em PDF com as duas partes, incluindo as alterações à linguagem (Capítulo 5) e a conclusão
-- [x] **Instruções** de instalação e uso (Início rápido)
+- [x] **Instruções** de instalação e uso (README, secção "Começar")
