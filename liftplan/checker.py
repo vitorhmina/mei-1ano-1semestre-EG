@@ -1,19 +1,13 @@
-"""Semantic checker for LiftPlan.
+"""Semantic checker: the attribute grammar (docs/attribute_grammar.lark)
+as code.
 
-This is the attribute grammar from docs/attribute_grammar.lark turned into
-code: one pass over the AST (ast.py) that keeps a symbol table, works out
-the type of every expression and collects the errors it finds.
+One pass over the AST that finds the errors and fills in the tree for
+the tools after it: the `type` of each expression, and for each name, `=`
+and `do` the declaration it refers to (`decl`). A session's own `w` hides
+a global `w`.
 
-The pass also fills in the AST, so the tools that come after don't have
-to work it out again:
-  - every expression gets its `type`
-  - every name read, every `=` and every `do` gets `decl`: the declaration
-    it refers to (a VarDecl, an Exercise, or a Builtin for last_rpe and
-    fatigue), following the scope rules (a session's own `w` hides a
-    global `w`)
-
-It also adds up the "guaranteed volume" of each session (sets * reps * load),
-counting only what is already known before the workout starts.
+It also adds up each session's guaranteed volume (sets * reps * load),
+counting only what's known before the workout starts.
 """
 from collections import namedtuple
 from difflib import get_close_matches
@@ -60,21 +54,26 @@ class Env:
         self.scopes = [{}]
 
     def push(self):
+        """Enter a block."""
         self.scopes.append({})
 
     def pop(self):
+        """Leave a block."""
         self.scopes.pop()
 
     def lookup(self, name):
+        """Find a name, looking from the innermost block outwards."""
         for scope in reversed(self.scopes):
             if name in scope:
                 return scope[name]
         return None
 
     def declared_here(self, name):
+        """Is the name already taken in this block?"""
         return name in self.scopes[-1]
 
     def insert(self, name, entry):
+        """Add a name to the current block."""
         self.scopes[-1][name] = entry
 
 
@@ -96,6 +95,7 @@ def arith(left, right):
 
 
 def known(result_type, left_value, right_value):
+    """Can we work out the result before the program runs?"""
     return result_type != ERR and left_value is not None and right_value is not None
 
 
@@ -131,6 +131,7 @@ class Checker:
         self.session_names = set()
 
     def visit(self, node):
+        """Check a node, using the method named after it."""
         return getattr(self, type(node).__name__)(node)
 
     def err(self, where, msg):
@@ -140,6 +141,7 @@ class Checker:
         self.places.append(where)
 
     def expect_numeric(self, where, typ, what):
+        """Report an error if it isn't a number."""
         if typ not in NUMERIC and typ != ERR:
             self.err(where, f"{what} must be numeric")
 
@@ -165,11 +167,13 @@ class Checker:
     # --- program and declarations ---
 
     def Program(self, program):
+        """Check everything and add up the volume."""
         self.env.push()
         self.total = sum(self.visit(decl) or 0 for decl in program.decls)
         return self.total
 
     def VarDecl(self, decl):
+        """The name must be new and the value must have the right type."""
         # visit the initialiser first, so `var x : int = x;` can't see the new x
         expr_type, value = self.visit(decl.value)
         if self.env.declared_here(decl.name):
@@ -185,6 +189,7 @@ class Checker:
         return 0
 
     def Exercise(self, exercise):
+        """The name must be new and no attribute can be repeated."""
         keys_seen = set()
         for attribute in exercise.attributes:
             if attribute.key in keys_seen:
@@ -197,6 +202,7 @@ class Checker:
         return 0
 
     def Attribute(self, attribute):
+        """The key must exist and the value must be one it allows."""
         key, where = attribute.key, attribute.name_pos
         typ, value = self.visit(attribute.value)
         if key not in EXERCISE_ATTRIBUTES:
@@ -216,10 +222,12 @@ class Checker:
     # --- routine / week / day / session ---
 
     def Routine(self, routine):
+        """Check the weeks, starting from week 1."""
         self.expected_week = 1
         return sum(self.visit(week) for week in routine.weeks)
 
     def Week(self, week):
+        """Weeks must come in order."""
         if week.number != self.expected_week:
             self.err(week.name_pos,
                      f"week {week.number} out of sequence (expected {self.expected_week})")
@@ -233,6 +241,7 @@ class Checker:
         return volume
 
     def Day(self, day):
+        """A day can only appear once a week."""
         if day.name in self.days_seen:
             self.err(day.name_pos, f"duplicate day {day.name} in week {self.current_week}")
         self.days_seen.add(day.name)
@@ -241,6 +250,7 @@ class Checker:
         return sum(self.visit(session) for session in day.sessions)
 
     def Session(self, session):
+        """Two sessions on the same day can't have the same name."""
         if session.name in self.session_names:
             self.err(session.name_pos, f'duplicate session "{session.name}" on {self.current_day}')
         self.session_names.add(session.name)
@@ -252,12 +262,14 @@ class Checker:
     # --- statements ---
 
     def Block(self, block):
+        """Check the statements; what they declare only exists inside the block."""
         self.env.push()
         volume = sum(self.visit(stmt) or 0 for stmt in block.stmts)
         self.env.pop()
         return volume
 
     def Assign(self, assign):
+        """Only a variable can change, and only to a value of its type."""
         expr_type, _ = self.visit(assign.value)
         entry = self.env.lookup(assign.name)
         if entry is None:
@@ -272,6 +284,7 @@ class Checker:
         return 0
 
     def Perform(self, perform):
+        """Check a `do` and work out its guaranteed volume."""
         entry = self.env.lookup(perform.exercise)
         if entry is None or entry.kind != "exercise":
             self.err(perform.name_pos, f"'{perform.exercise}' is not a declared exercise")
@@ -301,10 +314,12 @@ class Checker:
         return sets * reps * load
 
     def Rest(self, rest):
+        """The time must be a number, in s or min."""
         self.quantity(rest.time, TIME_UNITS, "time", "rest")
         return 0
 
     def If(self, stmt):
+        """The condition must be true or false."""
         cond_type, _ = self.visit(stmt.cond)
         if cond_type not in ("bool", ERR):
             self.err(stmt.pos, "condition must be boolean")
@@ -315,6 +330,7 @@ class Checker:
         return min(then, self.visit(stmt.otherwise))
 
     def loop(self, loop, count_expr):
+        """Both kinds of loop: the count must be a whole number."""
         count_type, count = self.visit(count_expr)
         if count_type not in ("int", ERR):
             self.err(loop.pos, "repetition count must be an integer")
@@ -333,6 +349,7 @@ class Checker:
 
     @staticmethod
     def typed(expr, typ, value):
+        """Write the type on the node, and return it with the value."""
         expr.type = typ
         return typ, value
 
@@ -349,6 +366,7 @@ class Checker:
         return self.typed(lit, "bool", None)
 
     def Name(self, name):
+        """Find what the name refers to and link it to its declaration."""
         entry = self.env.lookup(name.name)
         if entry is None:
             self.err(name.pos, f"'{name.name}' is not declared")
@@ -360,6 +378,7 @@ class Checker:
         return self.typed(name, entry.type, entry.cv if entry.kind == "const" else None)
 
     def Binary(self, expr):
+        """Check both sides, and work out the result if we already can."""
         if expr.op in ("and", "or"):
             return self.logic(expr, [expr.left, expr.right])
         if expr.op in ("==", "!=", "<", "<=", ">", ">="):
@@ -380,6 +399,7 @@ class Checker:
         return self.typed(expr, typ, value)
 
     def compare(self, expr):
+        """Both sides must be comparable; the result is true or false."""
         left_type, _ = self.visit(expr.left)
         right_type, _ = self.visit(expr.right)
         if left_type in NUMERIC and right_type in NUMERIC:
@@ -394,6 +414,7 @@ class Checker:
         return self.typed(expr, "bool", None)
 
     def logic(self, expr, operands):
+        """and, or, not: they only work on true or false."""
         types = [self.visit(operand)[0] for operand in operands]
         if any(typ not in ("bool", ERR) for typ in types):
             self.err(expr.pos, "logical operators need boolean operands")
@@ -401,6 +422,7 @@ class Checker:
         return self.typed(expr, "bool", None)
 
     def Unary(self, expr):
+        """`not x` or `-x`"""
         if expr.op == "not":
             return self.logic(expr, [expr.operand])
         typ, value = self.visit(expr.operand)
@@ -425,10 +447,9 @@ def check_program(program):
 
 
 def elaborate(program):
-    """The checked AST, from source text, a Lark tree or an AST. The tools
-    after the checker (graph, analyses, export) start here: they need the
-    types and declarations the checker fills in. They only run on valid
-    programs, so the errors aren't looked at here."""
+    """The checked AST, from source text, a Lark tree or an AST. The graph,
+    analyses and export start here. They assume a valid program, so errors
+    aren't looked at."""
     if isinstance(program, str):
         program = parser.parse(program)
     program = as_ast(program)
@@ -450,4 +471,5 @@ def check_with_places(tree):
 
 
 def check(source):
+    """Check a program's text: (errors, total volume, volume per session)."""
     return check_tree(parser.parse(source))

@@ -39,6 +39,7 @@ interface Result {
 
 const languageId = "liftplan";
 
+// The icon of each entry in the outline.
 const symbolKinds: Record<string, vscode.SymbolKind> = {
   package: vscode.SymbolKind.Package,
   module: vscode.SymbolKind.Module,
@@ -54,6 +55,7 @@ const symbolKinds: Record<string, vscode.SymbolKind> = {
 // start Python again for a version we've already analysed.
 const results = new Map<string, { version: number; result: Promise<Result> }>();
 
+// VS Code calls this when a .lp file is opened.
 export function activate(context: vscode.ExtensionContext) {
   const diagnostics = vscode.languages.createDiagnosticCollection(languageId);
   const pending = new Map<string, ReturnType<typeof setTimeout>>();
@@ -84,6 +86,7 @@ export function activate(context: vscode.ExtensionContext) {
       results.delete(uri);
       diagnostics.delete(document.uri);
     }),
+    // the Outline panel
     vscode.languages.registerDocumentSymbolProvider(languageId, {
       provideDocumentSymbols: async document => {
         try {
@@ -93,6 +96,7 @@ export function activate(context: vscode.ExtensionContext) {
         }
       },
     }),
+    // the volume above each session
     vscode.languages.registerCodeLensProvider(languageId, {
       onDidChangeCodeLenses: volumesChanged.event,
       provideCodeLenses: async document => {
@@ -142,6 +146,7 @@ function runPython(text: string, context: vscode.ExtensionContext): Promise<stri
   });
 }
 
+// Underline the errors and warnings.
 async function publishDiagnostics(document: vscode.TextDocument, context: vscode.ExtensionContext,
                                   collection: vscode.DiagnosticCollection) {
   const version = document.version;
@@ -164,10 +169,12 @@ async function publishDiagnostics(document: vscode.TextDocument, context: vscode
   }
 }
 
+// Our positions count from 1, VS Code's from 0.
 function toRange(span: Span): vscode.Range {
   return new vscode.Range(span.line - 1, span.column - 1, span.end_line - 1, span.end_column - 1);
 }
 
+// One entry of the outline, with everything under it.
 function toDocumentSymbol(item: LiftPlanSymbol): vscode.DocumentSymbol {
   const symbol = new vscode.DocumentSymbol(
     item.name, item.detail, symbolKinds[item.kind] ?? vscode.SymbolKind.Object,

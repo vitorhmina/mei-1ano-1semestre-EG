@@ -20,16 +20,16 @@ Legenda: ⭐ escolhido (a fazer) · *(opcional)* só se houver tempo
 - [ ] *(opcional)* Progressão entre semanas: `week 1..4 { ... }` + variável `week`
 
 **Implementação**
-- [x] Organizar em pacote `liftplan/` (subpacotes `flow_graph`, `analysis`, `calendar_export`; a linguagem diretamente em `liftplan/`; `editor/` com a extensão do VS Code), `.gitignore`
+- [x] Organizar em pacote `liftplan/` (subpacotes `intermediate_representations`, `analysis`, `calendar_export`; a linguagem diretamente em `liftplan/`; `editor/` com a extensão do VS Code), `.gitignore`
 - [x] ⭐ AST próprio (dataclasses criadas por um `Transformer` do Lark) usado por todas as ferramentas, com tipos e símbolos resolvidos
-  - [x] Etapa 1: `liftplan/ast.py`, `Transformer` e pretty-printer (`format`), com testes de ida e volta
+  - [x] Etapa 1: `liftplan/ast.py`, `Transformer` e pretty-printer (`format`)
   - [x] Etapa 2: verificação semântica sobre o AST (tipos e declarações)
   - [x] Etapa 3: CFG, fluxo de dados, análises, ficha de treino e editor sobre o AST
   - [x] Etapa 4: `.ics`, CLI e API sobre o AST; a árvore do Lark só até ao `to_ast`
   - [x] Etapa 5: secção do relatório com o diagrama da arquitetura (Capítulo 6)
 - [x] Erros de sintaxe legíveis no CLI (ficheiro:linha:coluna + contexto, sem traceback do Lark)
 - [ ] Erros semânticos também com coluna (a extensão já sublinha a posição exata; o CLI só mostra a linha)
-- [x] ⭐ Testes `pytest` (182): exemplos válidos, um programa inválido com todos os erros, unidades, atributos, AST, checker, análises, exportação e editor
+- [x] ⭐ Testes `pytest`: exemplos, CFG, as duas análises e exportação para calendário
 - [x] ⭐ Atualizar gramática, gramática de atributos e relatório com estas alterações (Capítulo 5)
 
 ---
@@ -44,7 +44,7 @@ Legenda: ⭐ escolhido (a fazer) · *(opcional)* só se houver tempo
   - [x] Exportação em DOT (Graphviz)
   - [x] Métricas: nº de nós, arestas, decisões, complexidade ciclomática `M = E − N + 2`
 - [x] ⭐ Exemplo `.lp` que exercite `if` sem `else`, `if` dentro de ciclo e ciclos aninhados
-- [x] ⭐ Fluxo de dados: as ligações uso → declaração (`decl`) ficam no AST e a análise de fluxo de dados corre sobre o CFG (Secções 6.4 e 7.1)
+- [x] ⭐ Grafo de fluxo de dados (DFG): que atribuições podem chegar a cada `do` (comando `data-flow`, Secção 6.4)
 - [ ] *(opcional)* Grafo de calendário: semanas → dias → sessões, com volume e intensidade por nó
 - [x] ⭐ Explicar no relatório como cada representação mostra a estrutura e o fluxo de controlo, e justificar as escolhas (Capítulo 6)
 
@@ -89,7 +89,7 @@ Legenda: ⭐ escolhido (a fazer) · *(opcional)* só se houver tempo
 - [ ] *(opcional)* Notebook Jupyter que percorre o pipeline passo a passo
 - [x] Extensão para o VS Code: realce (TextMate), erros e avisos com posição, estrutura e volume por sessão (Secção 9.1)
 - [ ] *(opcional)* Diagnósticos em tempo real via Language Server
-- [x] ⭐ Explicar a arquitetura no relatório (Secção 6.1; diagrama completo em `docs/architecture.dot`)
+- [x] ⭐ Explicar a arquitetura no relatório (Secção 6.1)
 
 ---
 
@@ -104,7 +104,6 @@ Legenda: ⭐ escolhido (a fazer) · *(opcional)* só se houver tempo
 - [x] Instruções de instalação e uso (secção "Início rápido" do README)
 - [x] ⭐ Manter o README atualizado com os novos comandos
 - [x] ⭐ Exemplos `.lp` representativos: `gym_split`, `home_workout`, `leg_day`, `dead_code`, `editor_demo`, `first_draft`
-- [ ] ⭐ Fazer commit da reorganização das pastas (ramo `refactor/flatten-language`)
 
 **Apresentação**
 - [ ] ⭐ Slides de 10 minutos com os principais resultados
