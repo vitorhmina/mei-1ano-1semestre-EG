@@ -14,7 +14,7 @@
     [Facilidade de escrita], [Razoável. Constantes, `repeat` e `circuit` evitam repetição, mas não se pode reutilizar uma sessão noutra semana.],
     [Simplicidade], [Boa. Só há quatro tipos e 28 palavras-chave. Uma expressão pode ser usada em qualquer sítio que peça um valor.],
     [Fiabilidade], [Boa. A verificação deteta erros de nomes, tipos, valores e estrutura (@tab:props) e indica a linha de cada um.],
-    [Expressividade], [Moderada, de propósito. Todos os ciclos têm contagem fixa, por isso o programa termina sempre. Não há listas nem funções.],
+    [Expressividade], [Moderada, de propósito. O número de voltas de cada ciclo é conhecido quando o ciclo começa, por isso o programa termina sempre. Não há listas nem funções.],
   ),
   caption: [Avaliação da qualidade da linguagem.],
 ) <tab:qual-ling>
@@ -43,4 +43,4 @@ Na Parte I havia três limitações:
 
 - Não se podem reutilizar sessões. Continua assim.
 - As chaves dos atributos de `exercise` não eram verificadas. Agora são (@sec:5-2).
-- O volume era só um mínimo, porque ignora valores conhecidos apenas na execução. Agora há também um intervalo com o mínimo e o máximo (@sec:7-1).
+- O volume era só um mínimo, porque ignorava os valores conhecidos apenas na execução. Agora há também um intervalo com o mínimo e o máximo (@sec:7-1).

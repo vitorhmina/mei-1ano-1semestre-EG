@@ -10,32 +10,34 @@ Entre o texto de um programa e as ferramentas que o usam há quatro representaç
   caption: [Do programa aos resultados. A azul, a análise do programa; a amarelo, os grafos; a verde, as análises estáticas; a roxo, a transformação.],
 ) <fig:arquitetura>
 
-- *Parser* (`liftplan/parser.py`): o Lark gera um analisador LALR(1) a partir da gramática (@cap:sintaxe). A árvore que devolve só é usada para construir a AST.
+- *Analisador sintático* (`liftplan/parser.py`): o Lark gera um analisador LALR(1) a partir da gramática (@cap:sintaxe). A árvore que devolve só é usada para construir a AST.
 - *AST* (`liftplan/ast.py`): construída pela classe `ToAst`, um `Transformer` do Lark (@sec:6-2).
 - *Verificação semântica* (`liftplan/checker.py`): percorre a AST, assinala os erros (@cap:semantica) e completa-a com os tipos e as declarações (@sec:3-5).
 - *CFG* (`liftplan/intermediate_representations/control_flow.py`): construído a partir da AST verificada (@sec:6-3). As duas análises estáticas correm sobre ele (@cap:analise).
 - *DFG* (`liftplan/intermediate_representations/data_flow.py`): construído a partir do CFG (@sec:6-4).
 - *Ferramentas*: a ficha de treino e a exportação para calendário (@cap:transformacao) e o `format` partem da AST; a linha de comandos e a extensão do VS Code (@cap:integracao) mostram os resultados.
 
-O comando `python -m liftplan` passa por estes passos pela mesma ordem, e a função `elaborate` faz numa só chamada a parte até à AST verificada.
+Todos os comandos de `python -m liftplan` seguem estes passos pela mesma ordem.
 
 == Árvore de sintaxe abstrata (AST) <sec:6-2>
 
-A árvore do Lark segue a gramática: cada nó é um `Tree(nome da regra, filhos)`, e o código que a usa tem de saber que a condição de um `if` é o primeiro filho, ou que um `do` tem carga se algum filho se chamar `load`. A AST diz o mesmo com campos com nome (`stmt.cond`, `stmt.then`, `perform.load`) e deixa de fora o que só a sintaxe precisa: palavras reservadas, `;`, chavetas e as camadas de precedência das expressões.
+A árvore do Lark segue a gramática: cada nó é um `Tree(nome da regra, filhos)`, e o código que a usa tem de saber que a condição de um `if` é o primeiro filho, ou que um `do` tem carga se algum filho se chamar `load`. A AST diz o mesmo com campos com nome (`stmt.cond`, `stmt.then`, `perform.load`) e deixa de fora aquilo de que só a sintaxe precisa: palavras reservadas, `;`, chavetas e as camadas de precedência das expressões.
 
+#[
+#show figure: set block(breakable: false)  // short table: keep it on one page
 #figure(
   table(
     columns: (auto, 1fr),
     align: left,
     table.header([Camada], [Nós]),
     [Programa], [`Program`, `Exercise` e `Attribute`, `Routine`, `Week`, `Day`, `Session`],
-    [Instruções], [`VarDecl` (também `const`), `Assign`, `Perform`, `Rest`, `If`, `Repeat`, `Circuit`, `Block`],
+    [Instruções], [`VarDecl` (também `const`), `Assign`, `Perform`, `Rest`, `Quantity` (carga ou descanso com a unidade), `If`, `Repeat`, `Circuit`, `Block`],
     [Expressões], [`IntLit`, `FloatLit`, `StrLit`, `BoolLit`, `Name`, `Binary` (`op`, `left`, `right`), `Unary`],
   ),
   caption: [Nós da AST.],
 ) <tab:ast>
 
-Cada nó guarda a sua posição no ficheiro, para as mensagens de erro, o editor e a exportação (que copia o código de cada sessão, com os comentários). A verificação semântica acrescenta duas anotações: o tipo de cada expressão (`type`) e, em cada nome, atribuição e `do`, a declaração a que se refere (`decl`). As posições e as anotações não contam quando dois nós são comparados, por isso dois programas escritos da mesma forma têm ASTs iguais, onde quer que estejam no ficheiro.
+Cada nó guarda a sua posição no ficheiro, para as mensagens de erro, o editor e a exportação (que copia o código de cada sessão, com os comentários). A verificação semântica acrescenta duas anotações: o tipo de cada expressão (`type`) e, em cada nome, atribuição e `do`, a declaração a que se refere (`decl`). As posições e as anotações não contam quando dois nós são comparados, por isso dois excertos de código iguais têm ASTs iguais, mesmo em sítios diferentes do ficheiro.
 
 A @fig:ast mostra a AST da sessão "Leg Day", com o tipo de cada expressão (`python -m liftplan ast examples/leg_day.lp --session "Leg Day" -o leg_day_ast.png`).
 
@@ -54,16 +56,30 @@ O CFG mostra a ordem pela qual as instruções podem correr. O programa corre co
     [`entry`, `exit`], [Início e fim de uma sessão],
     [`block`], [Instruções seguidas que não mudam o fluxo (`var`, `const`, atribuições, `do`, `rest`)],
     [`branch`], [Um `if`, com as arestas `true` e `false`],
-    [`loop`], [O cabeçalho de um `repeat` ou `circuit`, com as arestas `body` (mais uma volta) e `exit` (acabou)],
+    [`loop`], [O cabeçalho de um `repeat` ou `circuit`, com as arestas `body` (mais uma volta, desenhada como _iterate_) e `exit` (acabou, desenhada como _done_)],
   ),
   caption: [Nós do CFG.],
 ) <tab:cfg>
 
 As arestas `seq` ligam instruções seguidas, e as `calendar` ligam uma sessão à seguinte. O fim do corpo de um ciclo volta ao cabeçalho por uma *aresta de retorno*. Depois de um `if` não há nó de junção: a instrução seguinte liga-se diretamente às pontas soltas dos dois ramos (ou do ramo `true` e da aresta `false`, se não houver `else`).
 
-Para cada sessão calcula-se o número de nós `N`, de arestas `E`, de decisões (nós `branch` e `loop`) e a complexidade ciclomática `M = E − N + 2`. Na sessão "Leg Day" (@fig:cfg), `N = 16`, `E = 21`, há 6 decisões e `M = 7`: há sete caminhos independentes, um a mais do que o número de decisões.
+Para cada sessão calcula-se o número de nós `N`, de arestas `E`, de decisões (nós `branch` e `loop`) e a complexidade ciclomática `M = E − N + 2`. Na sessão "Leg Day" (@fig:cfg), `N = 16`, `E = 21`, há 6 decisões e `M = 7`: há sete caminhos independentes, um a mais do que o número de decisões. A @tab:cfg-exemplos mostra o tamanho do grafo de cada exemplo válido, para o programa inteiro.
 
-*Evidência.* Os testes (`tests/test_control_flow.py`) verificam, para todos os exemplos, que `M` é sempre o número de decisões mais um, que todos os nós de uma sessão estão num caminho da entrada à saída, e que as arestas de retorno vão sempre para o cabeçalho de um ciclo. Verificam também a forma do grafo em casos pequenos: instruções seguidas num só bloco, um `if` sem `else` e as declarações globais antes da primeira sessão.
+#figure(
+  table(
+    columns: (1fr, auto, auto, auto, auto, auto),
+    align: (left, right, right, right, right, right),
+    table.header([Exemplo], [Sessões], [`N`], [`E`], [Decisões], [`M`]),
+    [`home_workout.lp`], [2], [9], [9], [1], [2],
+    [`leg_day.lp`], [1], [19], [24], [6], [7],
+    [`all_features.lp`], [5], [29], [33], [5], [6],
+    [`gym_split.lp`], [6], [34], [38], [5], [6],
+  ),
+  caption: [Tamanho do CFG de cada exemplo válido (`python -m liftplan graph`).],
+) <tab:cfg-exemplos>
+]
+
+*Validação.* Os testes (`tests/test_control_flow.py`) verificam, para todos os exemplos, que `M` é sempre o número de decisões mais um, que todos os nós de uma sessão estão num caminho da entrada à saída, e que as arestas de retorno vão sempre para o cabeçalho de um ciclo. Verificam também a forma do grafo em casos pequenos: instruções seguidas num só bloco, um `if` sem `else` e as declarações globais antes da primeira sessão.
 
 == Grafo de fluxo de dados (DFG) <sec:6-4>
 
