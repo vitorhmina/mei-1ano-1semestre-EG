@@ -169,15 +169,27 @@ def test_decisions_on_the_day_read_like_a_coach():
         "   If a set was too hard (you couldn't have done another rep), "
         "take 5 kg off your squat weight for the next set instead",
         "If you're feeling tired today (more than 7 out of 10), skip these:",
-        "   Walking Lunge: 10 reps @ 10 kg",
-        "   Calf Raise: 2 × 15 @ 40 kg, 30 s rest between sets",
-        "   Walking Lunge: 10 reps @ 10 kg",
-        "   Calf Raise: 2 × 15 @ 40 kg, 30 s rest between sets",
+        "   2 rounds of:",
+        "      Walking Lunge: 10 reps @ 10 kg",
+        "      Calf Raise: 2 × 15 @ 40 kg, 30 s rest between sets",
     ]
 
 
-def test_loops_are_written_out_round_by_round():
-    body = "circuit rounds 2 { do Squat sets 1 reps 5; rest 1 min; do Squat sets 1 reps 3; }"
+def test_a_circuit_is_written_once_with_its_rounds():
+    body = "circuit rounds 3 { do Squat sets 1 reps 5; rest 1 min; do Squat sets 1 reps 3; }"
+    assert description(one_session(body)) == \
+        "3 rounds of:\n   Squat: 5 reps\n   Rest 1 min\n   Squat: 3 reps"
+
+
+def test_a_circuit_whose_rounds_differ_is_written_round_by_round():
+    body = ("var w : float = 50.0; circuit rounds 2 { do Squat sets 1 reps 5 load w; "
+            "rest 1 min; w = w + 10.0; }")
+    assert description(one_session(body)) == \
+        "Squat: 5 reps @ 50 kg\nRest 1 min\nSquat: 5 reps @ 60 kg\nRest 1 min"
+
+
+def test_a_repeat_is_written_out_round_by_round():
+    body = "repeat 2 times { do Squat sets 1 reps 5; rest 1 min; do Squat sets 1 reps 3; }"
     assert description(one_session(body)) == \
         "Squat: 5 reps\nRest 1 min\nSquat: 3 reps\nSquat: 5 reps\nRest 1 min\nSquat: 3 reps"
 
