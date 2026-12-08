@@ -1,4 +1,4 @@
-#import "util.typ": listing, snippet
+#import "util.typ": listing, snippet, short-caption
 
 = Representações Intermédias <cap:representacoes>
 
@@ -7,7 +7,7 @@ Entre o texto de um programa e as ferramentas que o usam há quatro representaç
 == Arquitetura <sec:6-1>
 
 #figure(image("../figures/architecture.pdf", width: 100%),
-  caption: [Do programa aos resultados. A azul, a análise do programa; a amarelo, os grafos; a verde, as análises estáticas; a roxo, a transformação.],
+  caption: short-caption([Arquitetura da LiftPlan.], [Do programa aos resultados. A azul, a análise do programa; a amarelo, os grafos; a verde, as análises estáticas; a roxo, a transformação.]),
 ) <fig:arquitetura>
 
 - *Analisador sintático* (`liftplan/parser.py`): o Lark gera um analisador LALR(1) a partir da gramática (@cap:sintaxe). A árvore que devolve só é usada para construir a AST.
@@ -75,7 +75,7 @@ Para cada sessão calcula-se o número de nós `N`, de arestas `E`, de decisões
     [`all_features.lp`], [5], [29], [33], [5], [6],
     [`gym_split.lp`], [6], [34], [38], [5], [6],
   ),
-  caption: [Tamanho do CFG de cada exemplo válido (`python -m liftplan graph`).],
+  caption: short-caption([Tamanho do CFG de cada exemplo válido.], [Tamanho do CFG de cada exemplo válido (`python -m liftplan graph`).]),
 ) <tab:cfg-exemplos>
 ]
 
@@ -101,18 +101,18 @@ Na @fig:dfg, a carga do agachamento (linha 18) pode vir de quatro sítios: o pes
 
 #page(flipped: true, margin: 1.5cm)[
   #figure(image("../figures/ast.pdf", width: 100%, height: 15.2cm, fit: "contain"),
-    caption: [AST verificada da sessão "Leg Day" (`examples/leg_day.lp`). A azul, a estrutura do programa; a laranja, as instruções; a verde, as expressões, cada uma com o seu tipo; a cinzento, os blocos e as quantidades (carga ou descanso com a unidade).],
+    caption: short-caption([AST da sessão "Leg Day".], [AST verificada da sessão "Leg Day" (`examples/leg_day.lp`). A azul, a estrutura do programa; a laranja, as instruções; a verde, as expressões, cada uma com o seu tipo; a cinzento, os blocos e as quantidades (carga ou descanso com a unidade).]),
   ) <fig:ast>
 ]
 
 #page(flipped: true, margin: 1.5cm)[
   #figure(image("../figures/cfg.pdf", width: 100%, height: 15.2cm, fit: "contain"),
-    caption: [CFG de `examples/leg_day.lp` (`python -m liftplan graph examples/leg_day.lp -o leg_day_cfg.png`). As molduras agrupam rotina, semana, dia e sessão; as arestas tracejadas voltam ao cabeçalho de um ciclo.],
+    caption: short-caption([CFG de `leg_day.lp`.], [CFG de `examples/leg_day.lp` (`python -m liftplan graph examples/leg_day.lp -o leg_day_cfg.png`). As molduras agrupam rotina, semana, dia e sessão; as arestas tracejadas voltam ao cabeçalho de um ciclo.]),
   ) <fig:cfg>
 ]
 
 #page(flipped: true, margin: 1.5cm)[
   #figure(image("../figures/dfg.pdf", width: 100%, height: 15.2cm, fit: "contain"),
-    caption: [DFG de `examples/leg_day.lp` (`python -m liftplan data-flow examples/leg_day.lp -o leg_day_dfg.png`). A branco, as instruções que dão valores; a verde, os exercícios; a amarelo, as decisões; a azul, os valores que o atleta dá durante o treino.],
+    caption: short-caption([DFG de `leg_day.lp`.], [DFG de `examples/leg_day.lp` (`python -m liftplan data-flow examples/leg_day.lp -o leg_day_dfg.png`). A branco, as instruções que dão valores; a verde, os exercícios; a amarelo, as decisões; a azul, os valores que o atleta dá durante o treino.]),
   ) <fig:dfg>
 ]
