@@ -462,7 +462,8 @@ class TrainingSheet(VolumeAnalysis):
         return volume
 
     def Repeat(self, loop, env):
-        """Write a loop: one line if it's one exercise over and over, otherwise every round."""
+        """Write a loop: one line if it's one exercise over and over. Otherwise
+        a circuit is written once, under "3 rounds of:", and a repeat round by round."""
         body = loop.body
         count = self.value(loop_count(loop), env)
         has_notes = any(self.about_the_athlete(s.cond) for s in ast.find_all(body, ast.If))
@@ -488,15 +489,20 @@ class TrainingSheet(VolumeAnalysis):
                      for s in body.stmts)
         one_set_a_round = (simple and len(ast.find_all(body, ast.Perform)) == 1
                            and len(round_sets[0]) == 1 and is_one(round_sets[0][0][1]))
-        if one_set_a_round and (has_notes or all(lines == round_lines[0] for lines in round_lines)):
+        same_every_round = all(lines == round_lines[0] for lines in round_lines)
+        if one_set_a_round and (has_notes or same_every_round):
             self.as_sets(rounds, round_lines, round_sets, rests)
+        elif isinstance(loop, ast.Circuit) and rounds > 1 and same_every_round:
+            self.emit(f"{rounds} rounds of:")
+            for line in round_lines[0]:
+                self.emit(INDENT + line)
         else:
             for lines in round_lines:
                 for line in lines:
                     self.emit(line)
         return volume
 
-    Circuit = Repeat
+    Circuit = Repeat                # the same, except how it's written
 
     def one_round(self, body, env, sets):
         # like Block(), but we also want to know which sets were done

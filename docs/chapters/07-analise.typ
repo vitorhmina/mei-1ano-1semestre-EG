@@ -6,7 +6,7 @@
 
 *Propósito.* O volume garantido da Parte I (@sec:3-4) é só um mínimo e é pessimista: uma carga que depende de uma variável conta como 0, e um `if` sem `else` também. Esta análise calcula, para cada sessão, semana e para o programa, um intervalo *[mín, máx]* que contém o volume de _qualquer_ execução. Com ele, um treinador sabe quanto trabalho o plano pode pedir no melhor e no pior caso, consoante o `last_rpe` e a `fatigue` do atleta.
 
-*Abordagem.* O programa é percorrido com *intervalos em vez de números*: se uma carga pode ser 60 ou 62.5, vale `[60.0, 62.5]`. A esta técnica chama-se interpretação abstrata. O percurso segue o CFG, do início ao fim do programa, com as sessões pela ordem do calendário (`liftplan/analysis/graph_walk.py`); os valores e as regras estão em `liftplan/analysis/volume_range.py`.
+*Abordagem.* O programa é percorrido com *intervalos em vez de números*: se uma carga pode ser 60 ou 62,5, vale `[60.0, 62.5]`. A esta técnica chama-se interpretação abstrata. O percurso segue o CFG, do início ao fim do programa, com as sessões pela ordem do calendário (`liftplan/analysis/graph_walk.py`); os valores e as regras estão em `liftplan/analysis/volume_range.py`.
 
 Em cada ponto guarda-se um *estado*: o que cada variável pode valer e o volume feito até ali na sessão. Uma variável local e uma global com o mesmo nome são variáveis diferentes.
 
@@ -35,17 +35,17 @@ Em cada ponto guarda-se um *estado*: o que cada variável pode valer e o volume 
   caption: [O que cada nó do CFG faz ao estado.],
 ) <tab:regras-cfg>
 
-Cada nó atualiza o estado e passa-o aos nós seguintes. Onde dois caminhos se encontram, os estados *juntam-se*: se num a carga é 60 e no outro 62.5, fica `[60.0, 62.5]`. Repete-se até nada mudar.
+Cada nó atualiza o estado e passa-o aos nós seguintes. Onde dois caminhos se encontram, os estados *juntam-se*: se num a carga é 60 e no outro 62,5, fica `[60.0, 62.5]`. Repete-se até nada mudar.
 
-*Os ciclos são seguidos volta a volta.* Num agachamento que sobe 2.5 kg por volta, sabe-se assim a carga de cada volta, em vez de um só intervalo largo para todas. Isto é possível porque todos os ciclos da LiftPlan têm contagem. Acima de 1000 voltas seria demasiado: o corpo é percorrido uma só vez, as variáveis que nele mudam passam a "qualquer valor" (_widening_) e o volume dessa volta é multiplicado pelo número de voltas.
+*Os ciclos são seguidos volta a volta.* Num agachamento que sobe 2,5 kg por volta, sabe-se assim a carga de cada volta, em vez de um só intervalo largo para todas. Isto é possível porque o número de voltas de cada ciclo é conhecido quando o ciclo começa. Acima de 1000 voltas seria demasiado: o corpo é percorrido uma só vez, as variáveis que nele mudam passam a "qualquer valor" (_widening_) e o volume dessa volta é multiplicado pelo número de voltas.
 
 O volume de cada semana e do programa é a soma dos intervalos das sessões.
 
 *Pressupostos.* Os valores predefinidos são desconhecidos antes do treino, mas limitados: `last_rpe` em [1, 10] (a escala de RPE) e `fatigue` em [0, 10]. Podem mudar a cada leitura. O programa já passou na verificação semântica (@cap:semantica).
 
-*Resultados.* No programa `MyGymPlan` (`examples/gym_split.lp`), o volume garantido não contava as séries de supino e de agachamento, porque as cargas são variáveis. A análise sabe que na semana 1 `bench_weight` vale 60.0 e `squat_weight` 70.0, por isso essas sessões ficam com um valor exato ("Chest & Triceps": `1500 + 4*8*60.0` = *3420.0*). Depois do `if`, cada carga pode ter subido ou não, e na semana 2 a série vale `4*8*[60.0, 62.5]`: a sessão fica em *[3480.0, 3560.0]*, e a de pernas em `5256 + 4*8*[70.0, 75.0]` = *[7496.0, 7656.0]*. No exemplo `leg_day.lp`, a carga do agachamento muda dentro de um `repeat` consoante o `last_rpe`, e há um `circuit` dentro de um `if` sem `else` (só se faz quando o atleta não está cansado, `tired` falso). O resultado, *[1800.0, 5060.0]*, é exato: o mínimo é o caminho cansado, com a carga a descer (`8 * (80 + 75 + 70)`), e o máximo o caminho normal, com a carga a subir e o circuito (`8 * (100 + 102.5 + 105) + 2600`).
+*Resultados.* No programa `MyGymPlan` (`examples/gym_split.lp`), o volume garantido não contava as séries de supino e de agachamento, porque as cargas são variáveis. A análise sabe que na semana 1 `bench_weight` vale 60 kg e `squat_weight` 70 kg, por isso essas sessões ficam com um valor exato ("Chest & Triceps": `1500 + 4*8*60.0` = *3420 kg*). Depois do `if`, cada carga pode ter subido ou não, e na semana 2 a série vale `4*8*[60.0, 62.5]`: a sessão fica em *[3480, 3560] kg*, e a de pernas em `5256 + 4*8*[70.0, 75.0]` = *[7496, 7656] kg*. No exemplo `leg_day.lp`, a carga do agachamento muda dentro de um `repeat` consoante o `last_rpe`, e há um `circuit` dentro de um `if` sem `else` (só se faz quando o atleta não está cansado, `tired` falso). O resultado, *[1800, 5060] kg*, é exato: o mínimo é o caminho cansado, com a carga a descer (`8 * (80 + 75 + 70)`), e o máximo o caminho normal, com a carga a subir e o circuito (`8 * (100 + 102.5 + 105) + 2600`).
 
-*Evidência.* Além de testes com valores calculados à mão, `tests/test_volume_range.py` executa o programa com valores concretos aleatórios de `last_rpe` e `fatigue` (300 execuções por exemplo, cada uma um só caminho) e verifica que o volume de cada execução fica sempre dentro do intervalo calculado sobre o CFG. A ficha de treino (@sec:8-1) aplica as mesmas regras percorrendo a AST, porque precisa de saber que instruções formam cada ramo e cada ciclo para os escrever como texto.
+*Validação.* Além de testes com valores calculados à mão, `tests/test_volume_range.py` executa o programa com valores concretos aleatórios de `last_rpe` e `fatigue` (300 execuções por exemplo, cada uma um só caminho) e verifica que o volume de cada execução fica sempre dentro do intervalo calculado sobre o CFG. A ficha de treino (@sec:8-1) aplica as mesmas regras, mas percorre a AST, porque precisa de saber que instruções formam cada ramo e cada ciclo para os escrever como texto.
 
 *Limitações.*
 
@@ -72,7 +72,7 @@ Uma aresta conta como seguida se o for em pelo menos uma das vezes que o nó é 
 
 *Pressupostos.* Os mesmos da @sec:7-1: `last_rpe` em [1, 10], `fatigue` em [0, 10], e um programa sem erros semânticos.
 
-*Resultados.* Os exemplos `gym_split`, `home_workout` e `leg_day` não têm código morto. O rascunho `examples/dead_code.lp` tem três casos (`python -m liftplan dead-code examples/dead_code.lp`):
+*Resultados.* Os exemplos `gym_split`, `home_workout`, `leg_day` e `all_features` não têm código morto. O rascunho `examples/dead_code.lp` tem três casos (`python -m liftplan dead-code examples/dead_code.lp`):
 
 #snippet(size: 8.5pt)[
 ```text
@@ -110,9 +110,9 @@ line 16: warning: this repeat runs 0 times, so its body never runs
 ```
 ]
 
-Como a análise segue o calendário, também apanha casos que dependem da ordem: um `if (heavy)` na segunda-feira, antes de `heavy` ser alterado pela primeira vez, nunca corre, mesmo que o mesmo teste na sexta-feira já possa correr.
+Como a análise segue o calendário, também apanha casos que dependem da ordem. Se uma variável global `heavy` começa a `false` e só passa a `true` depois de um `if (heavy)` na segunda-feira, esse `if` nunca corre, mas o mesmo teste na sexta-feira já pode correr.
 
-*Evidência.* `tests/test_dead_code.py`: condições impossíveis e constantes, uma condição que depende do atleta (não é aviso), uma condição falsa na primeira volta de um ciclo mas verdadeira na segunda (não é aviso), o caso da segunda-feira acima, `repeat` e `circuit` com 0 voltas, e código morto dentro de código morto (um só aviso).
+*Validação.* `tests/test_dead_code.py`: condições impossíveis e constantes, uma condição que depende do atleta (não é aviso), uma condição falsa na primeira volta de um ciclo mas verdadeira na segunda (não é aviso), o caso da segunda-feira acima, `repeat` e `circuit` com 0 voltas, e código morto dentro de código morto (um só aviso).
 
 *Limitações.*
 
