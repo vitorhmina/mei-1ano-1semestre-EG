@@ -17,3 +17,7 @@
   )
   if lbl == none { fig } else { [#fig#label(lbl)] }
 }
+
+// A caption with a short version for the lists of figures and tables.
+#let in-outline = state("in-outline", false)
+#let short-caption(short, long) = context if in-outline.get() { short } else { long }

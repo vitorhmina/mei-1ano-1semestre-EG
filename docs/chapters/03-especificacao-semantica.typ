@@ -37,7 +37,7 @@ Atributos usados:
 
 - `env`: lista dos nomes declarados e respetivos tipos. Cada bloco `{ ... }` cria uma lista nova. `env_in` é o ambiente à entrada e `env_out` à saída.
 - `type`: tipo de uma expressão. O tipo `error` marca expressões com erro e é aceite em qualquer lugar, para não repetir erros.
-- `cv`: valor de uma expressão, se já for conhecido antes de executar. Só as constantes o têm.
+- `cv`: valor de uma expressão, se já for conhecido antes de executar. Só existe quando a expressão usa apenas literais e constantes.
 - `valid`: a parte do programa está correta.
 - `vol`: volume de treino (@sec:3-4).
 
@@ -181,7 +181,7 @@ Exemplo, com `const a : int = 2; var b : float = a * 1.5;` num bloco:
 
 == Volume garantido <sec:3-4>
 
-O `vol` calcula o volume de treino. O volume de um `do` é `sets * reps * load`, com a carga em kg (`lb` é convertido, 1 lb = 0.45359237 kg; sem `load`, usa-se 1). Conta só o que se sabe antes de executar, por isso é um *mínimo garantido*: valores que dependem de variáveis ou de `last_rpe` não entram. As suas equações estão aqui e em `liftplan/checker.py`, mas não em `liftplan/attribute_grammar.lark`.
+O `vol` calcula o volume de treino. O volume de um `do` é `sets * reps * load`, com a carga em kg (`lb` é convertido, 1 lb = 0,45359237 kg; sem `load`, usa-se 1). Conta só o que se sabe antes de executar, por isso é um *mínimo garantido*: valores que dependem de variáveis ou de `last_rpe` não entram. As suas equações estão aqui e em `liftplan/checker.py`, mas não em `liftplan/attribute_grammar.lark`.
 
 #listing([Equações de `vol` (excerto).], size: 8.3pt, lbl: "lst:ag-vol")[
 ```text
@@ -206,4 +206,4 @@ A gramática de atributos foi implementada em Python (`liftplan/checker.py`). Na
 - Em vez de `valid`, guarda uma lista de erros com a posição de cada um (linha e coluna), o que mostra vários erros de uma vez.
 - *Completa a AST*: cada expressão fica com o seu tipo (`type`), e cada nome, atribuição e `do` fica ligado à declaração a que se refere (`decl`), segundo as regras de âmbito (uma variável local esconde a global com o mesmo nome). As ferramentas seguintes usam estas ligações em vez de procurarem os nomes outra vez.
 
-A nova versão dá os mesmos erros, nas mesmas posições, que a anterior sobre a árvore do Lark; isso foi comparado nos exemplos e em programas com cada tipo de erro. A comparação encontrou um erro antigo: `rpe "hard"` fazia a verificação falhar em vez de dar um erro, e agora dá `rpe must be numeric`.
+A nova versão dá os mesmos erros, nas mesmas posições, que a anterior sobre a árvore do Lark; isso foi comparado nos exemplos e em programas com cada tipo de erro. A comparação encontrou um erro antigo: `rpe "hard"` fazia a verificação falhar em vez de dar um erro, e agora dá `rpe must be numeric`. Os exemplos com todos os erros semânticos encontraram outro semelhante, `load "heavy"`, também corrigido.

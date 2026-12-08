@@ -384,7 +384,7 @@ loadopt : "load" expr unitopt
 ER {
     expr.env_in    = loadopt.env_in;
     loadopt.cv     = expr.cv * factor(MASS, unitopt.unit)
-                     if expr.cv is not None else None;
+                     if expr.cv is not None and numeric(expr.type) else None;
     loadopt.valid  = expr.valid and numeric(expr.type)
                      and (unitopt.unit is None or unitopt.unit in MASS);
 }

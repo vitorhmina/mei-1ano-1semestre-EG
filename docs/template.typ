@@ -1,6 +1,8 @@
 // Nota destacada a amarelo para lembrar o que falta escrever.
 #let todo(body) = highlight(fill: yellow.lighten(40%))[TODO: #body]
 
+#import "chapters/util.typ": in-outline
+
 #let cover-page(
   title,
   subtitle,
@@ -92,6 +94,9 @@
     it,
   )
   show link: set text(fill: rgb("#1a4f9c"))
+
+  // short captions in the lists of figures and tables (short-caption in util.typ)
+  show outline: it => { in-outline.update(true); it; in-outline.update(false) }
 
   // ── Capa ──
   cover-page(title, subtitle, group, authors, course, programme, date)

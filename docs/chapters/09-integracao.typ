@@ -21,7 +21,7 @@ O `README.md` do repositório tem as instruções de instalação e um exemplo d
 
 == Extensão para o VS Code <sec:9-1>
 
-*Propósito.* A linha de comandos só mostra os erros depois de se gravar e correr o ficheiro. Num editor, quem escreve o plano vê logo o que está mal, onde está, e quanto volume cada sessão vai ter. A extensão (`liftplan/editor/vscode-extension/`) dá ao VS Code:
+*Propósito.* A linha de comandos só mostra os erros depois de se guardar e correr o ficheiro. Num editor, quem escreve o plano vê logo o que está mal, onde está, e quanto volume cada sessão vai ter. A extensão (`liftplan/editor/vscode-extension/`) dá ao VS Code:
 
 - *realce de sintaxe* das palavras reservadas, tipos, dias, unidades, texto e comentários;
 - *erros e avisos enquanto se escreve*: erros de sintaxe, erros semânticos (@tab:props) e o código morto (@sec:7-2), sublinhados no sítio certo e listados no painel _Problems_;
@@ -33,7 +33,7 @@ O `README.md` do repositório tem as instruções de instalação e um exemplo d
 - *Realce* (`syntaxes/liftplan.tmLanguage.json`): uma gramática TextMate, que o VS Code aplica sozinho.
 - *Análise* (`src/extension.ts`): quando o ficheiro muda, a extensão espera que se pare de escrever (300 ms), envia o texto a `python -m liftplan editor` e mostra o JSON que recebe. Esse comando (`liftplan/editor/__init__.py`) usa o mesmo parser, a mesma verificação semântica e as mesmas análises da linha de comandos.
 
-Para o editor sublinhar o sítio exato do erro, não basta a linha. A verificação semântica passou a guardar, para cada erro, o nó ou _token_ onde ele está (linha e coluna de início e de fim), e a análise de código morto devolve o `if` ou o ciclo a que cada aviso se refere. Nos erros de sintaxe, a mensagem diz o que se esperava naquele ponto (`unexpected '}'; expected ';', 'load', 'rpe'`). Se o programa tem erros, as análises não correm, porque partem de um programa válido; a estrutura continua a aparecer.
+Para o editor sublinhar o sítio exato do erro, não basta a linha. A verificação semântica passou a guardar, para cada erro, o nó ou _token_ onde ele está (linha e coluna de início e de fim), e a análise de código morto devolve o `if` ou o ciclo a que cada aviso se refere. Nos erros de sintaxe, a mensagem diz o que se esperava naquele ponto (`unexpected '}'; expected ';', 'load', 'rpe'`). Se o programa tiver erros, as análises não correm, porque partem de um programa válido; a estrutura continua a aparecer.
 
 *Limitações.*
 

@@ -29,7 +29,7 @@ A @tab:conceitos mostra os conceitos do domínio e a construção da linguagem q
     [Estado], [`var`, `const`, atribuição], [Valores com nome. As variáveis podem mudar; as constantes têm valor conhecido antes de executar.],
     [Condição], [`if (c) { ... } else { ... }`], [Escolha entre dois caminhos, em geral com `last_rpe` ou `fatigue`.],
     [Repetição], [`repeat N times { ... }`], [Repete um bloco `N` vezes.],
-    [Circuito], [`circuit rounds N { ... }`], [Repete um bloco de exercícios em `N` rondas. Funciona como `repeat`, mas indica a intenção (útil na Parte II).],
+    [Circuito], [`circuit rounds N { ... }`], [Repete um bloco de exercícios em `N` rondas. Corre como `repeat`, mas a ficha de treino escreve-o como um circuito (@sec:8-1).],
     [Predefinidos], [`last_rpe`, `fatigue`], [Valores só de leitura: `last_rpe` (`float`) e `fatigue` (`int`).],
   ),
   caption: [Conceitos do domínio e construções da LiftPlan.],
@@ -39,7 +39,7 @@ A linguagem tem quatro tipos (`int`, `float`, `bool` e `string`). Um `int` pode 
 
 == Exemplos de programas válidos <sec:1-3>
 
-O primeiro exemplo é o plano de ginásio de uma pessoa comum: três treinos por semana (peito e tríceps à segunda, costas e bíceps à quarta, pernas e ombros à sexta), durante duas semanas. As cargas de trabalho do supino e do agachamento são variáveis globais, e uma regra simples faz a progressão: se a série soube a pouco (`last_rpe <= 7.0`), a carga sobe para o treino seguinte. As outras cargas da semana 2 sobem à mão (20 → 22 kg, 50 → 52.5 kg, ...), e os abdominais no fim do treino de pernas são um `circuit`.
+O primeiro exemplo é o plano de ginásio de uma pessoa comum: três treinos por semana (peito e tríceps à segunda, costas e bíceps à quarta, pernas e ombros à sexta), durante duas semanas. As cargas de trabalho do supino e do agachamento são variáveis globais, e uma regra simples faz a progressão: se a série soube a pouco (`last_rpe <= 7.0`), a carga sobe para o treino seguinte. As outras cargas da semana 2 são aumentadas à mão (20 → 22 kg, 50 → 52,5 kg, ...), e os abdominais no fim do treino de pernas são um `circuit`.
 
 #listing([Programa `MyGymPlan` (ficheiro `examples/gym_split.lp`).], size: 7.5pt, lbl: "lst:gym")[
 ```text
