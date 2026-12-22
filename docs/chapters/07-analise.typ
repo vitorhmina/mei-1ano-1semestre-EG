@@ -119,3 +119,43 @@ A análise tem estas limitações:
 - A análise herda a imprecisão dos intervalos (@sec:7-1). Pode deixar escapar código morto, por exemplo quando a condição depende da relação entre duas variáveis, mas nunca dá um aviso falso: se diz que um ramo nunca corre, é verdade para qualquer execução.
 - Os ciclos com mais de 1000 voltas usam _widening_, o que pode esconder código morto dentro deles.
 - Um aviso diz onde está o problema, mas não o corrige: apagar o ramo ou mudar a condição é uma decisão do treinador.
+
+== Aumentos de volume de uma semana para a outra <sec:7-3>
+
+Um aumento grande do volume de uma semana para a seguinte é um dos erros mais comuns num plano de treino, porque o atleta não tem tempo para recuperar. Uma regra muito usada pelos treinadores é não subir mais de 10% por semana. Como a análise da @sec:7-1 já dá o volume de cada semana, basta comparar cada semana com a anterior da mesma rotina (`volume_rises` em `liftplan/analysis/volume_range.py`).
+
+Os volumes são intervalos, por isso compara-se o mínimo com o mínimo e o máximo com o máximo, e o aviso usa o maior dos dois aumentos. Uma semana a seguir a uma semana sem volume, ou com um máximo infinito, não é comparada, porque não há percentagem que faça sentido. O limite de 10% está numa constante (`MAX_WEEKLY_RISE`) e uma subida de exatamente 10% não dá aviso.
+
+O comando `volume` mostra estes avisos a seguir à tabela, e no editor o aviso aparece na linha da semana. Nos exemplos não há aumentos acima do limite: em `gym_split.lp`, a semana 2 sobe no máximo 5,8% (de 14 338 para 15 173 kg). O exemplo `examples/warnings.lp` passa de 3 para 5 séries de supino com mais 5 kg:
+
+#snippet(size: 8.5pt)[
+```text
+line 18: warning: routine Block: week 2 has 81% more volume than week 1 (1440.0 kg -> 2600.0 kg); keep weekly rises under 10%
+```
+]
+
+O aviso não sabe se o aumento foi pensado: uma semana de descarga seguida de uma semana normal sobe sempre bastante. Por isso é um aviso, e a decisão fica com o treinador.
+
+== Valores nunca usados <sec:7-4>
+
+Um valor nunca usado é um valor dado a uma variável que nada chega a ler: uma carga que se muda e que nenhum exercício usa, uma constante esquecida, ou uma atribuição que é substituída por outra antes de ser lida. Num plano de treino, isto quer quase sempre dizer que o treinador se enganou na variável ou na ordem das instruções.
+
+Esta análise usa o DFG (@sec:6-4). Cada aresta do DFG liga uma instrução que dá um valor a uma instrução que o pode ler, por isso uma declaração ou atribuição de onde não sai nenhuma aresta dá um valor que nenhum caminho lê (`liftplan/analysis/unused_values.py`). É o que nos compiladores se chama _dead store_. A mensagem distingue uma variável que nunca é lida em lado nenhum de um valor que é substituído antes de ser lido. Os exercícios não estão no DFG, porque não correm, por isso uma constante usada num atributo de um exercício (`category: focus`) também conta como lida.
+
+O comando `unused` mostra só estes avisos e `analyze` mostra-os a seguir ao código morto; no editor aparecem a cinzento, como o código morto. No exemplo `warnings.lp`, a constante `warmup` nunca é lida e a carga de 62,5 kg é logo substituída por 65 kg:
+
+#snippet(size: 8.5pt)[
+```text
+line 6: warning: constant 'warmup' is never used
+line 13: warning: this value of 'bench' is never used (nothing reads it before it changes again or the plan ends)
+```
+]
+
+A análise encontrou também um caso num dos nossos exemplos: em `gym_split.lp`, a semana 2 ainda sobe o peso do supino, mas não há semana 3 que o use. Não é um erro grave, mas é uma linha que não faz nada.
+
+Os testes (`tests/test_warnings.py`) cobrem uma variável nunca lida, um valor substituído antes de ser lido, um valor lido só num dos ramos de um `if` (não é aviso), uma mudança lida na volta seguinte de um ciclo (não é aviso) e uma constante lida por um exercício. Para os aumentos de volume, cobrem uma subida de 11% (aviso), de exatamente 10% e uma descida (não são avisos), a comparação de intervalos e a semana a seguir a uma semana vazia.
+
+A análise tem estas limitações:
+
+- Herda as arestas a mais do DFG: um valor lido só num ramo que nunca corre conta como usado. Pode, por isso, deixar escapar um valor que não serve para nada, mas nunca dá um aviso falso.
+- O DFG tem um nó por instrução, não por volta de um ciclo. Uma carga que sobe no fim de cada volta conta como usada, mesmo que a subida da última volta nunca seja lida.

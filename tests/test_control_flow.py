@@ -1,3 +1,10 @@
+"""Control-flow graph (liftplan/intermediate_representations/control_flow.py).
+
+Two kinds of tests: properties that must hold for every example (M is always
+decisions + 1, every node is on some path from entry to exit, back edges only
+go to loop headers), and the exact shape of the graph for small programs, one
+construct at a time.
+"""
 import re
 from collections import Counter
 from pathlib import Path

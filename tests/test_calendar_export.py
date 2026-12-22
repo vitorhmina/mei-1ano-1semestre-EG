@@ -63,6 +63,9 @@ def normal(src):
     return steps, exercises
 
 
+# The main evidence that the transformation keeps the meaning: export, read
+# back, and the program is still valid, has the same AST (in execution order)
+# and the same volume ranges. Done for every example, with all-day and timed events.
 @pytest.mark.parametrize("name", VALID)
 @pytest.mark.parametrize("at", [None, time(18, 0)])
 def test_round_trip_gives_the_same_program(name, at):

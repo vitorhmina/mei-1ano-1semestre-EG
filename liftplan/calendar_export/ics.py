@@ -8,6 +8,13 @@ text is the training sheet (training_sheet.py).
 The program itself is also stored in X-LIFTPLAN-* lines, which calendar
 apps ignore. from_ics() rebuilds the program from them, and the tests
 check it comes back the same.
+
+This is the "meaning-preserving transformation" of the project (report,
+chapter 8). The argument that it preserves meaning is the round trip:
+program -> .ics -> program gives the same (checked) AST and the same volume
+ranges, for every example. RFC 5545 allows any property that starts with
+"X-" and says clients must ignore the ones they don't know, so storing the
+code there doesn't disturb Google Calendar or Outlook.
 """
 import re
 from collections import namedtuple
@@ -28,6 +35,7 @@ Session = namedtuple("Session", "routine week day name block")
 
 def escape(text):
     """Escape a TEXT value (RFC 5545 3.3.11)."""
+    # backslash first, otherwise the backslashes we add next would be doubled
     text = text.replace("\\", "\\\\")
     text = text.replace(";", "\\;").replace(",", "\\,")
     return text.replace("\n", "\\n")
@@ -44,6 +52,8 @@ def unescape(text):
 def fold(line):
     """Split lines longer than 75 bytes; the rest goes on the next line,
     after a space. Never cuts a character like "é" in half."""
+    # the limit is in *bytes* (RFC 5545 3.1), so we measure the UTF-8 encoding,
+    # not len(line): "é" is one character but two bytes
     pieces = []
     current = ""
     for char in line:
@@ -91,6 +101,8 @@ def session_dates(program, start):
 
 def raw(source, node):
     """The exact source of a node, comments and line breaks included."""
+    # we keep the original text instead of pretty(), so the coach's comments
+    # survive the round trip (pretty() would drop them)
     return node.pos.text(source)
 
 
@@ -162,6 +174,9 @@ def to_ics(source, program, start, at=None, duration=60, stamp=None):
             title = f"{session.name} (week {session.week})"
 
         lines += ["BEGIN:VEVENT", f"UID:{uid}", f"DTSTAMP:{stamp}"]
+        # all-day events use VALUE=DATE and end the next day (DTEND is exclusive);
+        # timed ones are "floating" (no Z, no time zone), so they show at that
+        # hour in whatever time zone the calendar is in
         if at is None:
             lines.append(f"DTSTART;VALUE=DATE:{date:%Y%m%d}")
             lines.append(f"DTEND;VALUE=DATE:{date + timedelta(days=1):%Y%m%d}")

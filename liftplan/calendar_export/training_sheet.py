@@ -12,6 +12,18 @@ day" (you feel fine, every set goes as planned), which turns every variable
 into a number and every loop into a list of sets. The few things that
 really depend on how you feel on the day (last_rpe, fatigue) are kept, but
 as short notes: "If you're feeling tired today (...), skip these".
+
+In course terms this is close to *partial evaluation*: everything we can
+compute before the workout (the variables, the loop rounds, the ifs on
+constants) is computed away, and only the part that depends on run-time input
+(the athlete's last_rpe and fatigue) is left in the output, as notes.
+
+How it's built: TrainingSheet is a subclass of the volume analysis
+(VolumeAnalysis, which walks the AST). We reuse its interpreter and override
+two things: names of builtins give the "ordinary day" numbers instead of
+their full range (e_Name), and every statement also writes a line of text.
+The AST version of the analysis is used (and not the CFG one) because the
+sheet needs to know where an if or a loop starts and ends to write it out.
 """
 import math
 import re
@@ -134,6 +146,9 @@ def how_you_feel(op, level):
 class _LoadRanges(VolumeAnalysis):
     """Normal volume analysis that also remembers every load each exercise
     could get. Used for "60 kg (62.5 kg if you went up last time)"."""
+    # This one runs with the *full* ranges of last_rpe and fatigue, so it sees
+    # every weight the athlete could have reached by then; the sheet itself only
+    # follows the ordinary day. Comparing the two gives the note in brackets.
 
     def __init__(self):
         self.loads = {}         # id(perform) -> (possible loads, how many times it ran)
@@ -473,6 +488,8 @@ class TrainingSheet(VolumeAnalysis):
 
         # Run every round, but keep the lines aside: if all the rounds are the
         # same single set we'd rather write one "2 × 15" line than repeat it.
+        # (This is where the loop gets "unrolled" for the reader: on an ordinary
+        # day the count is known, so a repeat becomes a list of rounds.)
         round_lines = []
         round_sets = []
         volume = Interval.point(0)

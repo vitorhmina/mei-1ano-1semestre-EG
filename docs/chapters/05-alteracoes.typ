@@ -71,14 +71,14 @@ program P {
 ```
 ]
 
-dão estes erros:
+dão estes erros (num ficheiro `attrs.lp`, com a linha e a coluna de cada um):
 
 #snippet(size: 8.5pt)[
 ```text
-line 2: unknown attribute 'equpment' (did you mean 'equipment'?)
-line 4: 'legz' is not a valid category (did you mean 'legs'?)
-line 5: attribute 'category' given twice
-line 5: 'abs' is not a valid category
+attrs.lp:2:40: unknown attribute 'equpment' (did you mean 'equipment'?)
+attrs.lp:4:32: 'legz' is not a valid category (did you mean 'legs'?)
+attrs.lp:5:40: attribute 'category' given twice
+attrs.lp:5:50: 'abs' is not a valid category
 ```
 ]
 

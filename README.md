@@ -43,7 +43,7 @@ Bench Press: 3 × 8 @ 60 kg, 2 min rest between sets (leave about 2 reps in the 
 
 ## Como funciona
 
-![Do programa aos resultados](docs/images/architecture.png)
+![Do programa aos resultados](docs/figures/architecture.png)
 
 Feito em Python, com o [Lark](https://github.com/lark-parser/lark) para a análise sintática. O editor liga-se por LSP a um servidor em Python ([pygls](https://github.com/openlawlibrary/pygls)) que usa o mesmo código; a extensão para o VS Code é em TypeScript.
 
@@ -52,6 +52,8 @@ Feito em Python, com o [Lark](https://github.com/lark-parser/lark) para a análi
 Requer Python 3.9+. As imagens dos grafos precisam também do [Graphviz](https://graphviz.org/).
 
 ```bash
+git clone https://github.com/vitorhmina/mei-1ano-1semestre-EG.git
+cd mei-1ano-1semestre-EG
 pip install lark pygls pytest
 python -m liftplan check examples/gym_split.lp
 ```
@@ -59,9 +61,10 @@ python -m liftplan check examples/gym_split.lp
 | Comando | O que faz | Experimentar com |
 |---|---|---|
 | `check` | erros e volume garantido | `examples/semantic_errors.lp` |
-| `volume` | volume mínimo e máximo | `examples/leg_day.lp` |
+| `volume` | volume mínimo e máximo, e aviso das semanas que sobem mais de 10% | `examples/warnings.lp` |
 | `dead-code` | partes que nunca correm | `examples/dead_code.lp` |
-| `analyze` | as duas análises anteriores | `examples/gym_split.lp` |
+| `unused` | valores que nada chega a ler | `examples/warnings.lp` |
+| `analyze` | todas as análises anteriores | `examples/gym_split.lp` |
 | `ast` | árvore de sintaxe abstrata | `examples/home_workout.lp -o out/ast.png` |
 | `graph` | grafo de fluxo de controlo | `examples/leg_day.lp -o out/cfg.png` |
 | `data-flow` | grafo de fluxo de dados | `examples/leg_day.lp -o out/dfg.png` |
@@ -71,7 +74,7 @@ python -m liftplan check examples/gym_split.lp
 
 Há ainda um exemplo com um erro de sintaxe (`syntax_error.lp`) e um para a extensão (`editor_demo.lp`).
 
-**Editor:** `python -m liftplan editor` arranca um _Language Server_ (LSP) que mostra os erros, os avisos, a estrutura e o volume de cada sessão enquanto se escreve. Serve para qualquer editor com cliente LSP, associando-lhe os ficheiros `.lp`. Para o VS Code há uma extensão (requer Node.js):
+**Editor:** `python -m liftplan editor` arranca um _Language Server_ (LSP) que mostra os erros e os avisos (com correções rápidas), a estrutura e o volume de cada sessão e semana enquanto se escreve. Permite também ir para a declaração de um nome, encontrar onde é usado e ver, ao passar o rato, o valor que uma variável pode ter naquele ponto. Serve para qualquer editor com cliente LSP, associando-lhe os ficheiros `.lp`. Para o VS Code há uma extensão (requer Node.js):
 
 ```bash
 cd liftplan/editor/vscode-extension
@@ -79,7 +82,7 @@ npm install
 npm run compile
 ```
 
-Depois, abrir essa pasta no VS Code e carregar em **F5**.
+No Windows PowerShell, se aparecer "running scripts is disabled", usar `npm.cmd` em vez de `npm`. Depois, abrir essa pasta no VS Code e carregar em **F5**.
 
 **Testes:** `python -m pytest`
 

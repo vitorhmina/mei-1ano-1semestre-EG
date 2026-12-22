@@ -61,6 +61,13 @@ def test_min_is_at_least_the_guaranteed_volume(name):
 
 
 # ---- soundness: concrete runs fall inside the range ------------------------
+# The key property of the analysis is that it is *sound*: no real run can have
+# a volume outside the interval. We can't run every possible workout, so we
+# sample: run the program 300 times with random (but fixed-seed, so the test
+# is repeatable) values for last_rpe and fatigue, each run following one single
+# path, and check every result lands inside the abstract interval. The values
+# 1, 9 and 10 are picked often on purpose: the edges of the scale are where an
+# off-by-one in a comparison would show up.
 class ConcreteRun(VolumeAnalysis):
     """The same interpreter, but every read of a builtin gets one concrete
     value, so all values are single points and every if is decided."""

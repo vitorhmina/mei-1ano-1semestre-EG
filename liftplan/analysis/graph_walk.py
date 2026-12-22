@@ -12,6 +12,17 @@ Whatever is never reached is dead code (dead_code.py).
 Loops are followed one round at a time, so round 1 and round 2 don't get
 mixed up. Loops with more than LIMIT rounds go round once instead, with
 everything they change set to "could be anything".
+
+In course terms this is abstract interpretation over the CFG: the same
+worklist / fixed-point scheme as the reaching definitions in data_flow.py,
+but the facts are intervals (volume_range.py) instead of sets, and the join
+is the interval hull instead of union. What makes it a bit unusual is that a
+point is not just a CFG node but (node, which round of which loop): the same
+node in round 1 and in round 2 gets its own state. That is "loop unrolling"
+done inside the analysis, and it is what lets us know the exact weight in
+every round of a `repeat` that adds 2.5 kg each time. It stays finite because
+every loop count is known when the loop starts, and above LIMIT we fall back
+to widening (forget what the loop changes) instead of unrolling.
 """
 import math
 from collections import deque
@@ -33,6 +44,8 @@ class State:
 
     def join(self, other):
         """Merge what two paths know when they meet."""
+        # this is what keeps the result *safe*: the merged state allows
+        # everything either path allowed, so no real run falls outside it
         # Only variables both paths know survive; the others were local to
         # one branch and are out of scope here anyway.
         values = {}
@@ -62,6 +75,10 @@ class GraphRun(VolumeAnalysis):
       reached          ids of the nodes some state got to
       taken            (node id, edge kind) of every edge that was followed
       loop_counts      loop node id -> the round counts it was started with
+      seen             id(AST node) -> what it can be, joined over every visit:
+                       the value read at each Name, the value a var/assignment
+                       stores, the volume each `do` adds (shown by the editor
+                       when the mouse is over them)
     """
 
     def __init__(self, graph):
@@ -73,9 +90,18 @@ class GraphRun(VolumeAnalysis):
         self.reached = set()
         self.taken = set()
         self.loop_counts = {}
+        self.seen = {}
+
+    def see(self, node, value):
+        """Remember one more value for this node. A node is visited once per
+        session it is in and per round of each loop around it, so join them."""
+        old = self.seen.get(id(node))
+        self.seen[id(node)] = value if old is None else join(old, value)
 
     def run(self):
         """Go from node to node, starting at the top, until nothing changes."""
+        # a "point" is (node id, rounds): see the module docstring for why the
+        # rounds are part of it. states[point] is what we know on arrival there.
         start = (self.graph.start, ())
         states = {start: State(dict(BUILTINS), ZERO)}
         todo = deque([start])
@@ -86,6 +112,8 @@ class GraphRun(VolumeAnalysis):
             for edge, state, next_rounds in self.transfer(node_id, rounds, states[point].copy()):
                 self.taken.add((edge.src, edge.kind))
                 target = (edge.dst, self.arrive(edge, next_rounds))
+                # join what we already knew there with the new state; only if that
+                # changed something does the target need to be looked at again
                 old = states.get(target)
                 new = state if old is None else old.join(state)
                 if old is None or not new == old:
@@ -125,6 +153,9 @@ class GraphRun(VolumeAnalysis):
             for stmt in node.stmts:
                 self.statement(stmt, state)
         elif node.kind == "branch":
+            # the condition's abstract value is the set of booleans it can be;
+            # an edge whose value isn't in that set is never followed, and that is
+            # exactly what dead_code.py looks for afterwards
             truth = self.value(node.stmt.cond, state)
             return [(edge, state.copy(), rounds) for edge in edges
                     if edge.kind == "true" and True in truth
@@ -137,11 +168,15 @@ class GraphRun(VolumeAnalysis):
         """Run one simple statement: change a variable or add to the volume."""
         if isinstance(stmt, ast.VarDecl):
             state.values[key(stmt)] = (stmt.type, coerce(stmt.type, self.value(stmt.value, state)))
+            self.see(stmt, state.values[key(stmt)][1])
         elif isinstance(stmt, ast.Assign):
             typ = state.values[key(stmt.decl)][0]
             state.values[key(stmt.decl)] = (typ, coerce(typ, self.value(stmt.value, state)))
+            self.see(stmt, state.values[key(stmt.decl)][1])
         elif isinstance(stmt, ast.Perform):
-            state.volume = state.volume + VolumeAnalysis.Perform(self, stmt, state)
+            volume = VolumeAnalysis.Perform(self, stmt, state)
+            self.see(stmt, volume)
+            state.volume = state.volume + volume
         # rest: nothing to do
 
     def loop_header(self, node, rounds, state, edges):
@@ -171,6 +206,9 @@ class GraphRun(VolumeAnalysis):
             after.volume = before + count * state.volume
             return [(out, after, rounds[:-1])]
 
+        # the count may itself be a range (e.g. depends on fatigue): we may go round
+        # again while fewer than `most` rounds are done, and we may leave once at
+        # least `fewest` are done. In between, both edges are followed.
         fewest = max(0, math.ceil(count.lo))
         most = max(0, count.hi)
         result = []
@@ -191,4 +229,6 @@ class GraphRun(VolumeAnalysis):
 
     def e_Name(self, name, state):
         """The current value of a variable."""
-        return state.values[key(name.decl)][1]
+        value = state.values[key(name.decl)][1]
+        self.see(name, value)
+        return value

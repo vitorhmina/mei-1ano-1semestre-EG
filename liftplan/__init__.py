@@ -7,13 +7,19 @@
     analysis/                 static analyses: volume range and dead code
     calendar_export/          export to a calendar (.ics) and back
     cli.py                    the command line (python -m liftplan)
-    editor/                   the VS Code extension (vscode-extension/) and the
-                              Python side it calls (__init__.py)
+    editor/                   the language server (server.py, LSP) and the VS Code
+                              extension that starts it (vscode-extension/)
 
 The pipeline: source --parser--> Lark tree --to_ast--> AST --checker-->
 checked AST (types, declarations), and every tool after that (graph,
 analyses, export, editor) works on the checked AST. `elaborate` does the
 whole front end in one call.
+
+The idea behind this split: the parser only knows the *shape* of a program,
+the checker knows what it *means* (names, types, units), and the tools after
+it can assume the program is valid. So a tool never has to deal with
+undeclared names or wrong types again; it just reads the annotations the
+checker left on the AST (`type` on expressions, `decl` on names).
 """
 from .analysis.volume_range import volume_ranges
 from .intermediate_representations.control_flow import build_control_flow_graph

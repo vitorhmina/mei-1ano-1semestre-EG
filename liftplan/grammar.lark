@@ -1,6 +1,11 @@
 // ---------- syntax ----------
 // `?rule` adds no node of its own when it has a single child;
 // `-> name` names an alternative
+//
+// The grammar only describes the *form* of a program. Whether names are
+// declared, types match, weeks are in order, etc. is checked afterwards on the
+// AST (checker.py), which keeps the grammar small and gives better messages
+// than a syntax error would.
 
 // a program is a list of declarations
 start: "program" ID "{" decl* "}"
@@ -21,6 +26,8 @@ day: DAY "{" session+ "}"
 session: "session" STRING block
 
 // what happens inside a session
+// Braces are mandatory in if/else and loops, so there is no "dangling else":
+// an `else` always belongs to the `if` right before it.
 block: "{" stmt* "}"
 
 ?stmt: var_decl | const_decl | assign | perform | rest
@@ -37,6 +44,13 @@ circuit: "circuit" "rounds" expr block
 
 // expressions: each layer binds tighter than the one above it
 // or < and < not < comparisons < + - < * / < unary minus
+//
+// Precedence is encoded by the layers themselves (no %left/%right tricks): a
+// rule can only use the layer below it, so `1 + 2 * 3` must group as
+// 1 + (2 * 3). The binary rules are *left*-recursive (`add_e PLUS mul_e`),
+// which LALR handles without problems and which gives left associativity:
+// a - b - c is (a - b) - c. rel_e is not recursive at all, so a < b < c is a
+// syntax error instead of something confusing.
 ?expr: or_e
 ?or_e: and_e | or_e "or" and_e -> or_
 ?and_e: not_e | and_e "and" not_e -> and_
@@ -79,10 +93,13 @@ T_STRING: "string"
 // so kg, lb, s and min stay valid identifiers everywhere else
 UNIT: "kg" | "lb" | "s" | "min"
 
+// FLOAT has priority 2 so that "80.0" is read as one FLOAT, not as INT "." INT
 FLOAT.2: /[0-9]+\.[0-9]+/
 INT: /[0-9]+/
 STRING: /"[^"\n]*"/
 ID: /[A-Za-z_][A-Za-z0-9_]*/
+// DAY and ID overlap ("monday" matches both); the contextual lexer only offers
+// DAY where a day block can start, so elsewhere `monday` is just a name
 DAY: "monday" | "tuesday" | "wednesday" | "thursday" | "friday" | "saturday" | "sunday"
 
 COMMENT: /\/\/[^\n]*/

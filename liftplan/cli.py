@@ -3,9 +3,11 @@
     check      semantic errors and the guaranteed volume
     graph      control-flow graph (DOT, or SVG/PNG/PDF with Graphviz) and its metrics
     data-flow  data-flow graph: where each value comes from
-    volume     volume range [min, max] per session, week and program
+    volume     volume range [min, max] per session, week and program, and
+               weeks whose volume rises more than 10% on the week before
     dead-code  if branches and loops that never run
-    analyze    both analyses, one after the other
+    unused     values that are set but nothing reads (from the data-flow graph)
+    analyze    every analysis, one after the other
     export     calendar file (.ics) for Google Calendar, Outlook, ...
     from-ics   rebuild the program from an exported calendar
     ast        abstract syntax tree (DOT, or SVG/PNG/PDF with Graphviz)
@@ -20,10 +22,11 @@ from datetime import date, datetime
 from lark.exceptions import UnexpectedInput
 
 from .analysis.dead_code import dead_code
-from .analysis.volume_range import BUILTINS, report_table, volume_ranges
+from .analysis.unused_values import unused_values
+from .analysis.volume_range import BUILTINS, report_table, volume_ranges, volume_rises
 from .calendar_export.ics import first_monday, from_ics, to_ics
 from .intermediate_representations.control_flow import build_control_flow_graph, metrics_table, to_dot, write_graph
-from .ast import to_ast
+from .ast import Routine as AstRoutine, find_all as ast_find_all, to_ast
 from .checker import check_program
 from .parser import parser
 
@@ -36,6 +39,9 @@ def load(path):
     """Read, parse and check a program. Returns (source, checked AST, checker).
     The Lark tree is only used here, to build the AST; every command after
     that works on the AST."""
+    # Every command goes through here, so they all stop at the same point: a
+    # program with syntax or semantic errors never reaches the graphs, analyses
+    # or export, which can then assume a valid program.
     try:
         with open(path, encoding="utf-8") as f:
             source = f.read()
@@ -55,7 +61,14 @@ def load(path):
     program = to_ast(tree)
     checker = check_program(program)
     if checker.errors:
-        print("\n".join(checker.errors))
+        # Same "file:line:column:" form as the syntax errors (and as gcc), so
+        # the VS Code terminal makes them clickable. The checker keeps its own
+        # "line N: ..." form, which the tests read; the column comes from the
+        # Pos it stores next to each error.
+        for error, where in zip(checker.errors, checker.places):
+            line, message = error.split(": ", 1)
+            place = f"{where.line}:{where.column}" if where is not None else line.split()[1]
+            print(f"{path}:{place}: {message}")
         raise Failed
     return source, program, checker
 
@@ -79,6 +92,8 @@ def cmd_graph(args):
         print(f"Control-flow graph written to {args.output}")
         print(metrics_table(graph))
     else:
+        # DOT on stdout and the table on stderr, so `... graph f.lp | dot -Tpng`
+        # still gets a clean DOT file
         sys.stdout.write(dot)
         print(metrics_table(graph), file=sys.stderr)
 
@@ -96,19 +111,33 @@ def cmd_data_flow(args):
 
 
 def show_volume(program):
-    """Print the volume table."""
+    """Print the volume table, then any week that rises too much."""
     report = volume_ranges(program)
     assumed = ", ".join(f"{name} in {value}" for name, (_, value) in BUILTINS.items())
     print("Volume range [min, max] in kg, over every execution path")
     print(f"(assuming {assumed})")
     print()
     print(report_table(report))
+    weeks = {(routine.name, week.number): week
+             for routine in ast_find_all(program, AstRoutine) for week in routine.weeks}
+    rises = volume_rises(report)
+    if rises:
+        print()
+    for rise in rises:
+        line = weeks[(rise.routine, rise.week)].pos.line
+        print(f"line {line}: warning: routine {rise.routine}: {rise.message()}")
 
 
 def show_dead_code(program):
     """Print the dead code warnings."""
     found = dead_code(program)
     print("\n".join(found) if found else "No dead code")
+
+
+def show_unused_values(program):
+    """Print the values that nothing reads."""
+    found = unused_values(program)
+    print("\n".join(found) if found else "No unused values")
 
 
 def cmd_volume(args):
@@ -123,12 +152,19 @@ def cmd_dead_code(args):
     show_dead_code(program)
 
 
+def cmd_unused(args):
+    """Show the values that nothing reads."""
+    _, program, _ = load(args.file)
+    show_unused_values(program)
+
+
 def cmd_analyze(args):
-    """Run both analyses."""
+    """Run every analysis."""
     _, program, _ = load(args.file)
     show_volume(program)
     print()
     show_dead_code(program)
+    show_unused_values(program)
 
 
 def cmd_export(args):
@@ -251,7 +287,8 @@ def main(argv=None):
                    help="output file: .dot, or .svg/.png/.pdf (needs Graphviz); default: DOT on stdout")
     p.set_defaults(run=cmd_data_flow)
 
-    p = sub.add_parser("volume", help="volume range [min, max] per session, week and program")
+    p = sub.add_parser("volume", help="volume range [min, max] per session, week and program; "
+                                      "warns of weekly rises over 10%%")
     p.add_argument("file", help="LiftPlan program (.lp)")
     p.set_defaults(run=cmd_volume)
 
@@ -259,7 +296,11 @@ def main(argv=None):
     p.add_argument("file", help="LiftPlan program (.lp)")
     p.set_defaults(run=cmd_dead_code)
 
-    p = sub.add_parser("analyze", help="both analyses: volume range and dead code")
+    p = sub.add_parser("unused", help="values that are set but nothing reads")
+    p.add_argument("file", help="LiftPlan program (.lp)")
+    p.set_defaults(run=cmd_unused)
+
+    p = sub.add_parser("analyze", help="every analysis: volume range, dead code and unused values")
     p.add_argument("file", help="LiftPlan program (.lp)")
     p.set_defaults(run=cmd_analyze)
 

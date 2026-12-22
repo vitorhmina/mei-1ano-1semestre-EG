@@ -1,0 +1,32 @@
+// Arquitetura da LiftPlan (Figura 1 do relatório e imagem do README).
+//   dot -Tpdf docs/figures/architecture.dot -o docs/figures/architecture.pdf
+//   dot -Tpng -Gdpi=150 docs/figures/architecture.dot -o docs/figures/architecture.png
+digraph LiftPlan {
+  graph [rankdir=LR, fontname="Helvetica", nodesep=0.3, ranksep=0.45, pad=0.1];
+  node  [fontname="Helvetica", fontsize=12, shape=box, style="rounded,filled",
+         color="#8a99a8", fillcolor="#ffffff", margin="0.16,0.08"];
+  edge  [fontname="Helvetica", fontsize=10, color="#555555", arrowsize=0.8];
+
+  // as ferramentas: quem corre o caminho todo e mostra os resultados
+  cli [label="linha de comandos\n(python -m liftplan)", fillcolor="#eeeeee"];
+  lsp [label="Language Server (LSP)\nVS Code e outros editores", fillcolor="#eeeeee"];
+
+  program [label="programa .lp"];
+  ast     [label="AST", fillcolor="#dbe8f6"];
+  checker [label="verificação\nsemântica", fillcolor="#dbe8f6"];
+  cfg     [label="fluxo de\ncontrolo (CFG)", fillcolor="#fff4d6"];
+  dfg     [label="fluxo de\ndados (DFG)", fillcolor="#fff4d6"];
+  volume  [label="intervalo de volume", fillcolor="#e3f1df"];
+  dead    [label="código morto", fillcolor="#e3f1df"];
+  ics     [label="calendário (.ics)", fillcolor="#f3e6f5"];
+
+  cli -> program;
+  lsp -> program;
+  program -> ast [label="Lark"];
+  ast -> checker;
+  checker -> cfg;
+  checker -> ics;
+  cfg -> dfg;
+  cfg -> volume;
+  cfg -> dead;
+}

@@ -9,9 +9,23 @@ go either way, both branches run and their results are merged.
 The walk over the control-flow graph is in graph_walk.py; this file has the
 values and the rules. The answer never misses a real run, but it can be a
 little wider than needed.
+
+The theory behind it (report, section 7.1): this is *abstract interpretation*.
+Instead of the real values (one number per variable) we compute with abstract
+ones (a range that contains every number the variable could have). Each
+operation has an abstract version that is *sound*: if x is in [a, b] and y in
+[c, d], then x + y is certainly in [a + c, b + d]. Because every step keeps
+that promise, the final interval contains the volume of every real run. The
+price is precision: we lose relations between variables (we know x and y
+separately, not that x + y == 10), so the interval can be wider than the
+true one, never narrower.
+
+The abstract values form a lattice: TOP below is "could be anything" (the
+top), `join` gives the least upper bound (the smallest interval that contains
+both), which is what we need where two paths meet.
 """
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from .. import ast
 from ..checker import MASS_UNITS, elaborate
@@ -19,6 +33,9 @@ from ..checker import MASS_UNITS, elaborate
 INF = math.inf
 
 # Loops with more iterations than this aren't unrolled (see widened_loop).
+# Unrolling makes the result exact for loops, but costs one pass per round,
+# so a silly `repeat 1000000 times` would hang the editor; past this limit we
+# trade precision for speed.
 LIMIT = 1000
 
 
@@ -80,6 +97,8 @@ class Interval:
 
     def join(self, other):
         """The smallest interval that contains both."""
+        # e.g. [60, 60] join [62.5, 62.5] = [60, 62.5]: after an if that may or may
+        # not add 2.5 kg, the weight is "somewhere between 60 and 62.5"
         return Interval(min(self.lo, other.lo), max(self.hi, other.hi),
                         self.integer and other.integer)
 
@@ -97,12 +116,19 @@ def fmt(x, integer=False):
 
 
 ZERO = Interval.point(0)
+# booleans are abstracted as the *set* of values they can have (the powerset
+# domain): {True} = always true, {False} = always false, BOTH = we can't tell.
+# This is what the dead-code analysis reads: an if whose condition is {False}
+# never runs its then-branch.
 BOTH = frozenset({True, False})
 
 # "could be anything" for each type; strings aren't tracked at all
 TOP = {"int": Interval(-INF, INF, True), "float": Interval(-INF, INF),
        "bool": BOTH, "string": None}
 
+# The two values only the athlete knows on the day. We can't know them, but
+# we know their scales, and that is the assumption the whole analysis rests
+# on: change these bounds and the intervals change too (report, 7.1).
 BUILTINS = {"last_rpe": ("float", Interval(1.0, 10.0)),
             "fatigue": ("int", Interval(0, 10, True))}
 
@@ -184,6 +210,10 @@ class SessionVolume:
 class VolumeReport:
     """The volume ranges of the whole program."""
     sessions: list              # SessionVolume, in calendar order
+    # id(AST node) -> its value or volume, from the CFG walk (GraphRun.seen);
+    # empty when the report comes from the AST walk. Not compared: two reports
+    # are equal when their volumes are (the ids differ from one parse to another)
+    values: dict = field(default_factory=dict, compare=False, repr=False)
 
     def weeks(self):
         """{(routine, week): volume of that week}"""
@@ -328,6 +358,9 @@ class VolumeAnalysis:
         """Too many rounds to unroll. Anything the body assigns could end up
         with any value, so we forget what we knew about it, before and after
         running the body once."""
+        # This is a (very blunt) *widening*: jumping straight to TOP for the
+        # variables that change guarantees we are done after one round, at the
+        # cost of precision. Variables the loop doesn't touch keep their range.
         assigned = {a.name for a in ast.find_all(body, ast.Assign)}
 
         def forget_assigned():
@@ -406,6 +439,9 @@ def compare(op, a, b):
     if op == ">=":
         return compare("<=", b, a)
 
+    # a < b *can* be true if some a is below some b: the smallest a below the
+    # biggest b. It *can* be false if some a is at or above some b. If both can
+    # happen the answer is BOTH and the if may go either way.
     if isinstance(a, Interval) and isinstance(b, Interval):
         if op == "<":
             can_be_true = a.lo < b.hi
@@ -441,7 +477,61 @@ def volume_ranges(program):
     run = GraphRun(graph).run()
     sessions = [SessionVolume(s.routine, s.week, s.day, s.name, run.session_volumes.get(s.exit, ZERO))
                 for s in graph.sessions]
-    return VolumeReport(sessions)
+    return VolumeReport(sessions, run.seen)
+
+
+# A common rule of thumb in strength training: don't raise the weekly volume by
+# more than about 10% from one week to the next, or the athlete can't recover.
+MAX_WEEKLY_RISE = 0.10
+
+
+@dataclass
+class VolumeRise:
+    """A week whose volume goes up too much on the week before."""
+    routine: str
+    week: int                   # the week with the big rise
+    previous: Interval          # volume of the week before
+    volume: Interval            # volume of this week
+    rise: float                 # 0.25 means 25% more
+
+    def message(self):
+        # plain ASCII: the Windows console can't print arrows or en dashes
+        return (f"week {self.week} has {self.rise:.0%} more volume than week {self.week - 1} "
+                f"({span(self.previous)} kg -> {span(self.volume)} kg); "
+                f"keep weekly rises under {MAX_WEEKLY_RISE:.0%}")
+
+
+def span(interval):
+    """A volume range as short text: "1440" or "1440 to 1530"."""
+    lo, hi = fmt(interval.lo), fmt(interval.hi)
+    return lo if lo == hi else f"{lo} to {hi}"
+
+
+def weekly_change(previous, volume):
+    """How much a week's volume changes on the week before: 0.25 is 25% more,
+    -0.5 half as much. None when there's no ratio to give.
+
+    Volumes are ranges, so we compare like with like: the minimum with the
+    minimum and the maximum with the maximum, and keep the bigger of the two
+    changes. A week with no volume or an unbounded one gives no ratio."""
+    ratios = [new / old - 1 for old, new in ((previous.lo, volume.lo), (previous.hi, volume.hi))
+              if old > 0 and math.isfinite(old) and math.isfinite(new)]
+    return max(ratios) if ratios else None
+
+
+def volume_rises(report, limit=MAX_WEEKLY_RISE):
+    """[VolumeRise] for every week (after the first of each routine) whose
+    volume is more than `limit` above the week before."""
+    rises = []
+    weeks = report.weeks()                      # {(routine, week): Interval}, calendar order
+    for (routine, week), volume in weeks.items():
+        previous = weeks.get((routine, week - 1))
+        if previous is None:
+            continue
+        change = weekly_change(previous, volume)
+        if change is not None and change > limit + 1e-9:    # 1100/1000 - 1 is 0.10000000000000009
+            rises.append(VolumeRise(routine, week, previous, volume, change))
+    return rises
 
 
 def report_table(report):

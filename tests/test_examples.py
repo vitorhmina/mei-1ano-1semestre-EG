@@ -1,3 +1,7 @@
+"""The example programs in examples/: the valid ones have no errors, and
+semantic_errors.lp gives exactly one error on every line marked with a comment,
+so each semantic rule of the report (table of properties, chapter 3) has an
+example that breaks it."""
 from pathlib import Path
 
 import pytest

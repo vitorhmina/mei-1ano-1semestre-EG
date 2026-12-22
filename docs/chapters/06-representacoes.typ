@@ -1,5 +1,12 @@
 #import "util.typ": listing, snippet, short-caption
 
+// A full-page figure turned sideways (read with the page turned clockwise),
+// as a float: it goes to the top of the next page with room for it, and the
+// text carries on around it instead of leaving a gap. The block is the text
+// area turned round (25.3 x 16 cm), a little smaller to be safe.
+#let sideways(body) = place(top, float: true, clearance: 0pt,
+  rotate(-90deg, reflow: true, block(width: 24.6cm, height: 15.8cm, body)))
+
 = Representações Intermédias <cap:representacoes>
 
 Entre o texto de um programa e as ferramentas que o usam há quatro representações: a árvore do Lark, a árvore de sintaxe abstrata (AST), o grafo de fluxo de controlo (CFG) e o grafo de fluxo de dados (DFG). Cada uma serve uma parte do trabalho.
@@ -7,7 +14,7 @@ Entre o texto de um programa e as ferramentas que o usam há quatro representaç
 == Arquitetura <sec:6-1>
 
 #figure(image("../figures/architecture.pdf", width: 100%),
-  caption: short-caption([Arquitetura da LiftPlan.], [Do programa aos resultados. A azul, a análise do programa; a amarelo, os grafos; a verde, as análises estáticas; a roxo, a transformação.]),
+  caption: short-caption([Arquitetura da LiftPlan.], [Do programa aos resultados. A cinzento, as ferramentas que correm estes passos e mostram os resultados; a azul, a análise do programa; a amarelo, os grafos; a verde, as análises estáticas; a roxo, a transformação.]),
 ) <fig:arquitetura>
 
 A @fig:arquitetura mostra o caminho de um programa, do texto até aos resultados:
@@ -15,8 +22,8 @@ A @fig:arquitetura mostra o caminho de um programa, do texto até aos resultados
 - O Lark gera o analisador sintático (`liftplan/parser.py`), do tipo LALR(1), a partir da gramática (@cap:sintaxe). A árvore que ele devolve só serve para construir a AST.
 - A AST (`liftplan/ast.py`) é construída pela classe `ToAst`, um `Transformer` do Lark (@sec:6-2).
 - A verificação semântica (`liftplan/checker.py`) percorre a AST, assinala os erros (@cap:semantica) e completa-a com os tipos e as declarações (@sec:3-5).
-- O CFG (`liftplan/intermediate_representations/control_flow.py`) é construído a partir da AST verificada (@sec:6-3), e as duas análises estáticas correm sobre ele (@cap:analise).
-- O DFG (`liftplan/intermediate_representations/data_flow.py`) é construído a partir do CFG (@sec:6-4).
+- O CFG (`liftplan/intermediate_representations/control_flow.py`) é construído a partir da AST verificada (@sec:6-3), e o intervalo de volume e o código morto correm sobre ele (@cap:analise).
+- O DFG (`liftplan/intermediate_representations/data_flow.py`) é construído a partir do CFG (@sec:6-4), e o aviso de valores nunca usados corre sobre ele (@sec:7-4).
 - As ferramentas usam estas representações: a ficha de treino e a exportação para calendário (@cap:transformacao) e o `format` partem da AST, e a linha de comandos e o _Language Server_ (@cap:integracao) mostram os resultados.
 
 Todos os comandos de `python -m liftplan` seguem estes passos pela mesma ordem.
@@ -43,6 +50,14 @@ Cada nó guarda a sua posição no ficheiro, para as mensagens de erro, o editor
 
 A @fig:ast mostra a AST da sessão "Leg Day", com o tipo de cada expressão (`python -m liftplan ast examples/leg_day.lp --session "Leg Day" -o leg_day_ast.png`).
 
+
+// sideways, on the next page after this paragraph (a float: the text keeps going)
+#sideways[
+  #figure(image("../figures/ast.pdf", width: 100%, height: 13.4cm, fit: "contain"),
+    caption: short-caption([AST da sessão "Leg Day".], [AST verificada da sessão "Leg Day" (`examples/leg_day.lp`). A azul, a estrutura do programa; a laranja, as instruções; a verde, as expressões, cada uma com o seu tipo; a cinzento, os blocos e as quantidades (carga ou descanso com a unidade).]),
+  ) <fig:ast>
+]
+
 O _pretty-printer_ (`pretty`, comando `format`) escreve uma AST de volta como código LiftPlan. As expressões só levam parênteses onde a precedência os exige. Os comentários não fazem parte da AST e perdem-se no `format`.
 
 == Grafo de fluxo de controlo (CFG) <sec:6-3>
@@ -66,6 +81,14 @@ O CFG mostra a ordem pela qual as instruções podem correr. O programa corre co
 As arestas `seq` ligam instruções seguidas, e as `calendar` ligam uma sessão à seguinte. O fim do corpo de um ciclo volta ao cabeçalho por uma *aresta de retorno*. Depois de um `if` não há nó de junção: a instrução seguinte liga-se diretamente às pontas soltas dos dois ramos (ou do ramo `true` e da aresta `false`, se não houver `else`).
 
 Para cada sessão calcula-se o número de nós `N`, de arestas `E`, de decisões (nós `branch` e `loop`) e a complexidade ciclomática `M = E − N + 2`. Na sessão "Leg Day" (@fig:cfg), `N = 16`, `E = 21`, há 6 decisões e `M = 7`: há sete caminhos independentes, um a mais do que o número de decisões. A @tab:cfg-exemplos mostra o tamanho do grafo de cada exemplo válido, para o programa inteiro.
+
+
+// sideways, on the next page after this paragraph (a float: the text keeps going)
+#sideways[
+  #figure(image("../figures/cfg.pdf", width: 100%, height: 13.4cm, fit: "contain"),
+    caption: short-caption([CFG de `leg_day.lp`.], [CFG de `examples/leg_day.lp` (`python -m liftplan graph examples/leg_day.lp -o leg_day_cfg.png`). As molduras agrupam rotina, semana, dia e sessão; as arestas tracejadas voltam ao cabeçalho de um ciclo.]),
+  ) <fig:cfg>
+]
 
 #figure(
   table(
@@ -92,7 +115,15 @@ Para o construir, percorre-se o CFG e guarda-se, em cada ponto, que instrução 
 
 Na @fig:dfg, a carga do agachamento (linha 18) pode vir de quatro sítios: o peso normal (linha 12), o peso mais leve para quem está cansado (linha 15), ou o ajuste feito na volta anterior, para baixo (linha 20) ou para cima (linha 22).
 
-O DFG tem uma limitação: conta com todos os caminhos do CFG, mesmo os que têm uma condição impossível, por isso pode ter arestas a mais.
+
+// sideways, on the next page after this paragraph (a float: the text keeps going)
+#sideways[
+  #figure(image("../figures/dfg.pdf", width: 100%, height: 13.4cm, fit: "contain"),
+    caption: short-caption([DFG de `leg_day.lp`.], [DFG de `examples/leg_day.lp` (`python -m liftplan data-flow examples/leg_day.lp -o leg_day_dfg.png`). A branco, as instruções que dão valores; a verde, os exercícios; a amarelo, as decisões; a azul, os valores que o atleta dá durante o treino.]),
+  ) <fig:dfg>
+]
+
+O DFG tem uma limitação: conta com todos os caminhos do CFG, mesmo os que têm uma condição impossível, por isso pode ter arestas a mais. É a partir dele que se avisa de valores que nada lê (@sec:7-4); uma aresta a mais pode esconder um desses valores, mas nunca inventa um.
 
 == Escolha das representações <sec:6-5>
 
@@ -100,23 +131,5 @@ Cada representação responde a um tipo de pergunta:
 
 - A AST serve para tudo o que depende da estrutura do programa. A verificação semântica segue os âmbitos (blocos dentro de blocos); a ficha de treino escreve cada `if` e cada ciclo como texto, por isso precisa de saber que instruções formam cada ramo e cada corpo; o _pretty-printer_ reescreve o programa.
 - O CFG serve para as análises que dependem do fluxo. O intervalo de volume depende de que ramo corre e de quantas voltas dá cada ciclo, e o código morto é, por definição, uma pergunta sobre as arestas que nunca podem ser seguidas. As duas são análises de fluxo de dados para a frente sobre o CFG (@cap:analise).
-- O DFG serve para perguntas sobre os valores, como "de onde vem a carga deste exercício?". A AST só liga cada variável à sua declaração, e não à atribuição que lhe deu o valor. As duas análises não usam o DFG, porque ele não guarda as condições nem o número de voltas dos ciclos, de que elas precisam.
+- O DFG serve para perguntas sobre os valores, como "de onde vem a carga deste exercício?". A AST só liga cada variável à sua declaração, e não à atribuição que lhe deu o valor. O aviso de valores nunca usados (@sec:7-4) é a mesma pergunta ao contrário: uma instrução que dá um valor e de onde não sai nenhuma aresta. O intervalo de volume e o código morto não usam o DFG, porque ele não guarda as condições nem o número de voltas dos ciclos, de que precisam.
 - Não há grafo de dependências do programa (PDG). Juntaria as dependências de dados às de controlo, mas nenhuma das ferramentas precisa das duas ao mesmo tempo.
-
-#page(flipped: true, margin: 1.5cm)[
-  #figure(image("../figures/ast.pdf", width: 100%, height: 15.2cm, fit: "contain"),
-    caption: short-caption([AST da sessão "Leg Day".], [AST verificada da sessão "Leg Day" (`examples/leg_day.lp`). A azul, a estrutura do programa; a laranja, as instruções; a verde, as expressões, cada uma com o seu tipo; a cinzento, os blocos e as quantidades (carga ou descanso com a unidade).]),
-  ) <fig:ast>
-]
-
-#page(flipped: true, margin: 1.5cm)[
-  #figure(image("../figures/cfg.pdf", width: 100%, height: 15.2cm, fit: "contain"),
-    caption: short-caption([CFG de `leg_day.lp`.], [CFG de `examples/leg_day.lp` (`python -m liftplan graph examples/leg_day.lp -o leg_day_cfg.png`). As molduras agrupam rotina, semana, dia e sessão; as arestas tracejadas voltam ao cabeçalho de um ciclo.]),
-  ) <fig:cfg>
-]
-
-#page(flipped: true, margin: 1.5cm)[
-  #figure(image("../figures/dfg.pdf", width: 100%, height: 15.2cm, fit: "contain"),
-    caption: short-caption([DFG de `leg_day.lp`.], [DFG de `examples/leg_day.lp` (`python -m liftplan data-flow examples/leg_day.lp -o leg_day_dfg.png`). A branco, as instruções que dão valores; a verde, os exercícios; a amarelo, as decisões; a azul, os valores que o atleta dá durante o treino.]),
-  ) <fig:dfg>
-]

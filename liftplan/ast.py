@@ -9,6 +9,12 @@ brackets are left out.
 Each node remembers where it is in the file (`pos`). The checker later
 adds the `type` of each expression and, for each name, the declaration
 it refers to (`decl`). Neither counts when comparing two trees.
+
+Why dataclasses: they give us `==` on whole trees for free, which is what
+the round-trip tests use (export to a calendar, read it back, and check the
+AST is the same). That only works because positions and the checker's notes
+are declared with compare=False: the same code in two places of the file, or
+before and after checking, still gives equal trees.
 """
 from dataclasses import dataclass, field, fields, is_dataclass
 from typing import List, Optional, Union
@@ -32,6 +38,8 @@ class Pos:
     @staticmethod
     def of(where):
         """From a Lark token or a node's meta; None if Lark has no position."""
+        # a rule that matched nothing (e.g. an empty block) has meta.empty set and
+        # no line numbers; tokens always have them
         if isinstance(where, Token) or not getattr(where, "empty", True):
             return Pos(where.line, where.column, where.end_line, where.end_column,
                        where.start_pos, where.end_pos)
@@ -324,6 +332,8 @@ def sessions_in_order(routine):
 @dataclass
 class _Rpe:
     """Only while building a Perform, to tell its rpe from its load."""
+    # both are optional, so `perform` gets 0, 1 or 2 extra children and can't
+    # rely on their positions; wrapping the rpe makes them tell themselves apart
     value: Expr
 
 
@@ -331,6 +341,11 @@ class _Rpe:
 class ToAst(Transformer):
     """Turns the Lark tree into the AST, from the leaves up. Each method
     is named after a grammar rule and gets its children already converted."""
+    # A Transformer works bottom-up: by the time `if_stmt` runs, its condition
+    # is already an Expr and its blocks are already Blocks. Anonymous tokens
+    # ("if", "(", ";", ...) are filtered out by Lark, so the children are only
+    # the parts that carry information. @v_args(meta=True) passes the rule's
+    # position (meta) along, which we keep in `pos`.
 
     def start(self, meta, children):
         name, *decls = children
@@ -421,6 +436,8 @@ class ToAst(Transformer):
             return Binary(op or str(children[1]), left, right, Pos.of(meta))
         return method
 
+    # one method per alias in the grammar (or_, and_, rel, plus, ...); `rel` keeps
+    # the operator token as a child, so it reads the operator from there (op=None)
     or_ = _binary("or")
     and_ = _binary("and")
     rel = _binary(None)
@@ -428,7 +445,7 @@ class ToAst(Transformer):
     minus = _binary("-")
     times = _binary("*")
     divide = _binary("/")
-    del _binary
+    del _binary                             # only a helper, not a grammar rule
 
     def not_(self, meta, children):
         return Unary("not", children[0], Pos.of(meta))
@@ -469,6 +486,12 @@ def parse(source):
 # Writes the AST as LiftPlan code, laid out like the examples. Comments are
 # lost, and brackets only come back where they're needed: `(a * b) + c`
 # becomes `a * b + c`.
+#
+# The rule for brackets: a child needs them when it binds *looser* than its
+# parent (precedence lower). Because the binary operators are left
+# associative, the right child also needs them at the *same* level:
+# a - (b - c) is not a - b - c. The numbers below mirror the layers of
+# grammar.lark, so parse(pretty(ast)) gives back the same AST.
 
 PRECEDENCE = {"or": 1, "and": 2, "not": 3,
               "==": 4, "!=": 4, "<": 4, "<=": 4, ">": 4, ">=": 4,

@@ -16,6 +16,16 @@ to the open ends of both branches.
 
 Metrics per session: N nodes, E edges, the number of decisions (branch and
 loop nodes) and the cyclomatic complexity M = E - N + 2.
+
+Why the sessions are chained in calendar order: the analyses (analysis/) need
+to know what value a global variable has when a session starts, and that
+depends on everything that ran before it. Chaining the sessions turns the
+whole plan into one graph with one start and one end, so a standard forward
+data-flow analysis over it gives the answer.
+
+M is McCabe's cyclomatic complexity: the number of independent paths through
+a session. For a graph with one entry and one exit where every decision has
+two ways out, it is always decisions + 1, which the tests check.
 """
 import os
 import shutil
@@ -28,6 +38,7 @@ from .. import ast
 from ..checker import elaborate
 
 # statements that never change the flow; they're grouped into blocks
+# (the classic "basic blocks": straight-line code with one way in and one way out)
 SIMPLE = (ast.VarDecl, ast.Assign, ast.Perform, ast.Rest)
 DECISIONS = {"branch", "loop"}
 
@@ -109,6 +120,11 @@ class _GraphBuilder:
     While building, the "open ends" are the edges that still need somewhere to
     go: a list of (node id, edge kind). Each statement takes the open ends,
     links them to its first node and hands back its own open ends.
+
+    This is the same idea as backpatching in a compiler: when we finish an if
+    we don't know yet what comes after it, so we keep the loose ends of both
+    branches and link them once the next node exists. It is also why we need
+    no join node after an if.
     """
 
     def __init__(self):
@@ -126,6 +142,8 @@ class _GraphBuilder:
 
     def connect(self, open_ends, target):
         """Link the open ends to a node."""
+        # an edge into the header of a loop we're still inside is a back edge
+        # (the end of the body going round again); it's drawn dashed
         for source_id, kind in open_ends:
             is_back_edge = target in self.loops
             self.graph.edges.append(Edge(source_id, target, kind, back=is_back_edge))
@@ -223,6 +241,8 @@ def metrics(graph, session=None):
     else:
         ids = set(graph.nodes)
     n = len(ids)
+    # only edges inside the set count: for a session this leaves out the
+    # calendar edges to the previous and next sessions
     e = sum(1 for edge in graph.edges if edge.src in ids and edge.dst in ids)
     decisions = sum(1 for i in ids if graph.nodes[i].kind in DECISIONS)
     return n, e, decisions, e - n + 2

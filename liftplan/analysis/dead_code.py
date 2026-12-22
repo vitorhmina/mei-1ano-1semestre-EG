@@ -5,6 +5,13 @@ or a loop that goes round 0 times.
 The walk in graph_walk.py only follows edges that can be taken, so an edge
 it never follows leads to dead code. We warn once, at the if or loop
 where it starts. These are warnings: the program is still valid.
+
+Why a warning here is always right: the walk over-approximates. It follows
+an edge whenever there is *any* chance it could be taken (the intervals are
+sound, see volume_range.py). So if even the walk never followed an edge, no
+real run can follow it either. The other way round is not guaranteed: some
+dead code can slip through when the intervals are too wide (report, 7.2).
+In other words, no false alarms, but possibly some missed cases.
 """
 from ..intermediate_representations.control_flow import build_control_flow_graph
 from .graph_walk import GraphRun
@@ -25,6 +32,8 @@ def dead_code_found(program):
     for node in graph.nodes.values():
         if node.id not in run.reached:
             continue                    # inside something that's already dead
+        # (an if that is always true and has no else isn't reported: everything
+        # in it runs, the condition is just unnecessary)
         if node.kind == "branch":
             has_else = node.stmt.otherwise is not None
             true_taken = (node.id, "true") in run.taken

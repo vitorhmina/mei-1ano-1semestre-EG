@@ -8,6 +8,19 @@ a global `w`.
 
 It also adds up each session's guaranteed volume (sets * reps * load),
 counting only what's known before the workout starts.
+
+How the attribute grammar maps to this code (report, sections 3.2-3.5):
+
+- inherited attributes (env_in, expected week, days already seen) are state
+  on the Checker that is set *before* visiting a child: the Env stack and the
+  `expected_week` / `days_seen` / `session_names` fields;
+- synthesized attributes are what each visit *returns*: (type, cv) for an
+  expression, the guaranteed volume (vol) for a statement;
+- `valid` becomes the list of errors: instead of a single true/false we keep
+  every error with its position, so the user sees all of them at once.
+
+The grammar is L-attributed (a node only needs things from its parent and
+the siblings on its left), which is why a single left-to-right pass is enough.
 """
 from collections import namedtuple
 from difflib import get_close_matches
@@ -17,12 +30,18 @@ from lark import Tree
 from . import ast
 from .parser import parser
 
+# The "error" type: given to an expression that already has an error, and
+# accepted everywhere (see compat). That way one mistake gives one message,
+# not a cascade: in `x + 1 < 2` with x undeclared, only "x is not declared"
+# is reported, not also the + and the <.
 ERR = "error"
 NUMERIC = ("int", "float")
 
 # What the symbol table stores for a name. kind is one of var, const, builtin
 # or exercise; cv is the constant value, when we know it at compile time;
 # decl is the AST node that declares it.
+# cv is a simple form of constant propagation: only consts (and literals) have
+# one, because a var can be changed by an if or a loop we can't predict here.
 Entry = namedtuple("Entry", "type kind cv decl")
 
 # Conversion factors to the base unit (kg for loads, seconds for rests).
@@ -76,6 +95,12 @@ class Env:
         """Add a name to the current block."""
         self.scopes[-1][name] = entry
 
+    def visible(self, *kinds):
+        """Every name of these kinds that can be used here, for "did you mean".
+        (A name hidden by an inner one is still listed once: it's only a hint.)"""
+        return sorted({name for scope in self.scopes for name, entry in scope.items()
+                       if entry.kind in kinds})
+
 
 def compat(target, actual):
     """Can a value of type `actual` go where `target` is expected?
@@ -115,6 +140,8 @@ class Checker:
     """
 
     def __init__(self):
+        # the builtins sit in the outermost scope; Program pushes a new scope on
+        # top, so the program's own globals live one level in
         self.env = Env()
         for builtin in ast.BUILTINS.values():
             self.env.insert(builtin.name, Entry(builtin.type, "builtin", None, builtin))
@@ -132,6 +159,8 @@ class Checker:
 
     def visit(self, node):
         """Check a node, using the method named after it."""
+        # a hand-made visitor: the AST class name *is* the method name, so
+        # adding a node type means adding one method here
         return getattr(self, type(node).__name__)(node)
 
     def err(self, where, msg):
@@ -182,6 +211,8 @@ class Checker:
             self.err(decl.name_pos, f"cannot initialise {decl.type} '{decl.name}' with {expr_type}")
             value = None
         if decl.const:
+            # a const keeps its value, so later expressions that use it can be
+            # worked out now (e.g. `load base * 1.1` with const base)
             self.env.insert(decl.name, Entry(decl.type, "const", value, decl))
         else:
             # a var can change, so its value is never known in advance
@@ -217,7 +248,9 @@ class Checker:
         # value is None when the text comes from a variable; then we can't tell
         if allowed is not None and value is not None and value not in allowed:
             hint = did_you_mean(value, allowed)
-            self.err(where, f"'{value}' is not a valid {key}{hint}")
+            # underline the value, not the key: it's the value that's wrong
+            # (and the editor's quick fix replaces it there)
+            self.err(attribute.value.pos or where, f"'{value}' is not a valid {key}{hint}")
 
     # --- routine / week / day / session ---
 
@@ -273,7 +306,8 @@ class Checker:
         expr_type, _ = self.visit(assign.value)
         entry = self.env.lookup(assign.name)
         if entry is None:
-            self.err(assign.name_pos, f"'{assign.name}' is not declared")
+            hint = did_you_mean(assign.name, self.env.visible("var"))
+            self.err(assign.name_pos, f"'{assign.name}' is not declared{hint}")
             return 0
         if entry.kind != "var":
             self.err(assign.name_pos, f"'{assign.name}' is a {entry.kind} and cannot be assigned")
@@ -287,7 +321,8 @@ class Checker:
         """Check a `do` and work out its guaranteed volume."""
         entry = self.env.lookup(perform.exercise)
         if entry is None or entry.kind != "exercise":
-            self.err(perform.name_pos, f"'{perform.exercise}' is not a declared exercise")
+            hint = did_you_mean(perform.exercise, self.env.visible("exercise"))
+            self.err(perform.name_pos, f"'{perform.exercise}' is not a declared exercise{hint}")
         else:
             perform.decl = entry.decl
 
@@ -310,6 +345,9 @@ class Checker:
         if rpe is not None and not 1 <= rpe <= 10:
             self.err(perform.name_pos, f"rpe {rpe} out of range [1, 10]")
 
+        # the "guaranteed" volume is a lower bound: anything that depends on a var
+        # or on last_rpe/fatigue counts as 0. The volume range analysis
+        # (analysis/volume_range.py) is the precise version of this.
         if sets is None or reps is None or load is None:
             return 0                    # depends on something we only know at run time
         return sets * reps * load
@@ -364,13 +402,17 @@ class Checker:
         return self.typed(lit, "string", lit.value)
 
     def BoolLit(self, lit):
+        # booleans get no constant value here: cv is only needed for numbers (volume,
+        # rpe range) and text (exercise attributes). Conditions that are always
+        # true or false are found later by the dead-code analysis.
         return self.typed(lit, "bool", None)
 
     def Name(self, name):
         """Find what the name refers to and link it to its declaration."""
         entry = self.env.lookup(name.name)
         if entry is None:
-            self.err(name.pos, f"'{name.name}' is not declared")
+            hint = did_you_mean(name.name, self.env.visible("var", "const", "builtin"))
+            self.err(name.pos, f"'{name.name}' is not declared{hint}")
             return self.typed(name, ERR, None)
         if entry.kind == "exercise":
             self.err(name.pos, f"exercise '{name.name}' used as a value")
@@ -395,6 +437,7 @@ class Checker:
                 self.err(expr.pos, "division by zero")
             if not known(typ, a, b) or b == 0:
                 return self.typed(expr, typ, None)
+            # int / int stays an int (rounded down), as the type rules say
             return self.typed(expr, typ, a // b if typ == "int" else a / b)
         value = ARITHMETIC[expr.op](a, b) if known(typ, a, b) else None
         return self.typed(expr, typ, value)

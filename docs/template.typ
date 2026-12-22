@@ -19,7 +19,7 @@
   #set align(center)
 
   // Logótipo
-  #image("assets/logo-uminho.png", width: 5.5cm)
+  #image("assets/logo-uminho-eeum.pdf", width: 5.5cm)
 
   #v(1fr)
 

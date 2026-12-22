@@ -7,6 +7,15 @@ between, a value can come from several places, so there are several arrows.
 To find them we follow the control-flow graph, remembering which statement
 last set each variable. Every path counts, even one whose condition can
 never be true.
+
+This is the textbook *reaching definitions* analysis (a forward "may"
+analysis): a definition (var/assignment) reaches a point if there is some
+path from it to that point that doesn't set the variable again. In the usual
+gen/kill terms, `after` below is the transfer function: an assignment to x
+kills every other definition of x and generates itself; at a meeting point
+the sets are joined with union. The DFG is then just "draw an arrow from each
+definition that reaches a statement to that statement, if it reads the
+variable" (the def-use chains).
 """
 from collections import deque
 from dataclasses import dataclass, field
@@ -63,6 +72,9 @@ def after(stmt, values):
 def values_leaving(cfg):
     """{CFG node id: the pairs when it's done}. Loops send values back up, so
     we go over the nodes again until nothing changes."""
+    # A worklist algorithm: when a node's result changes, its successors go back
+    # on the list. It always stops, because the sets only ever grow and there are
+    # finitely many (variable, statement) pairs: this is the fixed point.
     leaving = {node_id: set() for node_id in cfg.nodes}
     todo = deque(cfg.nodes)
     while todo:
