@@ -1,6 +1,6 @@
 #import "util.typ": listing, snippet
 
-= Alterações à Linguagem (Parte II) <cap:alteracoes>
+= Alterações à Linguagem <cap:alteracoes>
 
 Na Parte II, a linguagem foi melhorada para resolver algumas das limitações da @sec:4-3. Os programas da Parte I continuam válidos, desde que os atributos dos exercícios usem as chaves e os valores da @sec:5-2.
 
@@ -16,12 +16,12 @@ UNIT: "kg" | "lb" | "s" | "min"
 ```
 ]
 
-Decisões:
+As unidades seguem quatro decisões:
 
-- *A unidade aplica-se à expressão inteira.* Em `load squat_1rm * 0.75 kg` é o resultado que está em kg. Assim as unidades não entram no sistema de tipos e as expressões ficam iguais.
-- *Uma unidade errada é um erro semântico.* A gramática aceita qualquer unidade depois de qualquer valor. É a verificação semântica que exige uma unidade de massa na carga e uma de tempo no descanso, com uma mensagem clara (`rest needs a time unit (s, min), not kg`) em vez de um erro de sintaxe.
-- *As unidades não são palavras reservadas.* O Lark usa um analisador léxico contextual: só aceita `UNIT` onde a gramática o espera, logo a seguir ao valor de `load` ou `rest`. Noutros sítios, `s`, `min`, `kg` e `lb` continuam a ser nomes válidos.
-- *O volume é sempre em kg.* As cargas em `lb` são convertidas (1 lb = 0,45359237 kg). Nos descansos, 1 min = 60 s; por agora, a duração do descanso ainda não entra em nenhuma métrica.
+- A unidade aplica-se à expressão inteira: em `load squat_1rm * 0.75 kg` é o resultado que está em kg. Assim as unidades não entram no sistema de tipos e as expressões ficam iguais.
+- Uma unidade errada é um erro semântico. A gramática aceita qualquer unidade depois de qualquer valor. É a verificação semântica que exige uma unidade de massa na carga e uma de tempo no descanso, com uma mensagem clara (`rest needs a time unit (s, min), not kg`) em vez de um erro de sintaxe.
+- As unidades não são palavras reservadas. O Lark usa um analisador léxico contextual: só aceita `UNIT` onde a gramática o espera, logo a seguir ao valor de `load` ou `rest`. Noutros sítios, `s`, `min`, `kg` e `lb` continuam a ser nomes válidos.
+- O volume é sempre em kg, e as cargas em `lb` são convertidas (1 lb = 0,45359237 kg). Nos descansos, 1 min = 60 s; por agora, a duração do descanso ainda não entra em nenhuma métrica.
 
 Na gramática de atributos (`liftplan/attribute_grammar.lark`), um novo não-terminal `unitopt` sintetiza a unidade (`unit`), e `loadopt` e `rest` verificam-na:
 
@@ -82,12 +82,12 @@ line 5: 'abs' is not a valid category
 ```
 ]
 
-Decisões:
+A verificação dos atributos segue quatro decisões:
 
-- *O equipamento é texto livre.* Há demasiados tipos de equipamento (barra, halteres, máquinas, elásticos, barra de porta, ...) para uma lista fixa ser útil, e uma lista curta deixaria de fora equipamento que existe.
-- *Nenhuma chave é obrigatória.* Os programas da Parte I continuam válidos, desde que usem valores da lista.
-- *A gramática não muda.* As chaves continuam a ser `ID` e os valores expressões; a verificação é semântica, para dar mensagens claras com uma sugestão (`did you mean ...?`) em vez de um erro de sintaxe.
-- *Só se verifica um valor conhecido.* Um texto literal ou uma constante é verificado; uma variável só tem valor durante a execução, por isso é aceite. Para isso, um texto literal passa a ter valor constante (`cv`), tal como os números.
+- O equipamento é texto livre, porque há demasiados tipos de equipamento (barra, halteres, máquinas, elásticos, barra de porta, ...) para uma lista fixa ser útil, e uma lista curta deixaria de fora equipamento que existe.
+- Nenhuma chave é obrigatória, por isso os programas da Parte I continuam válidos, desde que usem valores da lista.
+- A gramática não muda. As chaves continuam a ser `ID` e os valores expressões; a verificação é semântica, para dar mensagens claras com uma sugestão (`did you mean ...?`) em vez de um erro de sintaxe.
+- Só se verifica um valor conhecido. Um texto literal ou uma constante é verificado; uma variável só tem valor durante a execução, por isso é aceite. Para isso, um texto literal passa a ter valor constante (`cv`), tal como os números.
 
 Na gramática de atributos, `attr` sintetiza a sua chave (`key`) e `attrs` o conjunto das chaves já vistas (`keys`), o que permite detetar chaves repetidas:
 

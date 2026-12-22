@@ -45,14 +45,14 @@ Bench Press: 3 × 8 @ 60 kg, 2 min rest between sets (leave about 2 reps in the 
 
 ![Do programa aos resultados](docs/images/architecture.png)
 
-Feito em Python, com o [Lark](https://github.com/lark-parser/lark) para a análise sintática. A extensão para o VS Code é em TypeScript e usa o mesmo código.
+Feito em Python, com o [Lark](https://github.com/lark-parser/lark) para a análise sintática. O editor liga-se por LSP a um servidor em Python ([pygls](https://github.com/openlawlibrary/pygls)) que usa o mesmo código; a extensão para o VS Code é em TypeScript.
 
 ## Começar
 
-Requer Python 3.8+. As imagens dos grafos precisam também do [Graphviz](https://graphviz.org/).
+Requer Python 3.9+. As imagens dos grafos precisam também do [Graphviz](https://graphviz.org/).
 
 ```bash
-pip install lark pytest
+pip install lark pygls pytest
 python -m liftplan check examples/gym_split.lp
 ```
 
@@ -71,7 +71,7 @@ python -m liftplan check examples/gym_split.lp
 
 Há ainda um exemplo com um erro de sintaxe (`syntax_error.lp`) e um para a extensão (`editor_demo.lp`).
 
-**Extensão para o VS Code** (requer Node.js): mostra os erros, os avisos e o volume enquanto se escreve.
+**Editor:** `python -m liftplan editor` arranca um _Language Server_ (LSP) que mostra os erros, os avisos, a estrutura e o volume de cada sessão enquanto se escreve. Serve para qualquer editor com cliente LSP, associando-lhe os ficheiros `.lp`. Para o VS Code há uma extensão (requer Node.js):
 
 ```bash
 cd liftplan/editor/vscode-extension
@@ -90,7 +90,7 @@ liftplan/                       gramática, AST, verificação semântica e linh
   intermediate_representations/ grafos de fluxo de controlo e de dados
   analysis/                     intervalo de volume e código morto
   calendar_export/              exportação para o calendário
-  editor/                       extensão para o VS Code
+  editor/                       Language Server e extensão para o VS Code
 examples/                       programas de exemplo
 tests/                          testes
 docs/                           relatório (PDF e Typst)

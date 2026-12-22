@@ -31,9 +31,9 @@ A gramática do @cap:sintaxe só verifica a *forma* de um programa. Não sabe, p
 
 == Gramática de atributos <sec:3-2>
 
-Uma gramática de atributos acrescenta informação aos nós da árvore. *Herdados* descem do pai para os filhos (por exemplo, os nomes já declarados); *sintetizados* sobem dos filhos para o pai (por exemplo, o tipo de uma expressão).
+Uma gramática de atributos acrescenta informação aos nós da árvore. Os atributos *herdados* descem do pai para os filhos (por exemplo, os nomes já declarados); os *sintetizados* sobem dos filhos para o pai (por exemplo, o tipo de uma expressão).
 
-Atributos usados:
+A gramática usa estes atributos:
 
 - `env`: lista dos nomes declarados e respetivos tipos. Cada bloco `{ ... }` cria uma lista nova. `env_in` é o ambiente à entrada e `env_out` à saída.
 - `type`: tipo de uma expressão. O tipo `error` marca expressões com erro e é aceite em qualquer lugar, para não repetir erros.
@@ -64,7 +64,7 @@ Atributos usados:
 
 `count`, `expected`, `names` e `seen` servem para contar semanas e detetar dias e sessões repetidos.
 
-As regras usam funções auxiliares com nomes descritivos: `declared` e `declared_here` (o nome existe?), `type_of`, `kind_of` e `cv_of` (tipo, papel e valor de um nome), `compat`, `numeric`, `integer`, `boolean` e `comparable` (verificam tipos), `arith` (tipo de uma conta) e `fold` (calcula uma conta se os operandos são conhecidos).
+As regras usam funções auxiliares com nomes descritivos: `declared` e `declared_here` (o nome existe?), `type_of`, `kind_of` e `cv_of` (tipo, papel e valor de um nome), `compat`, `numeric`, `integer`, `boolean` e `comparable` (verificam tipos), `arith` (tipo de uma conta) e `fold` (calcula uma conta se os operandos forem conhecidos).
 
 Cada regra tem as equações em `ER { ... }`. Quando um símbolo aparece várias vezes, `[1]` é o da esquerda e `[2]`, `[3]`, ... os da direita. As regras que só copiam atributos foram omitidas. A especificação completa de `valid` está em `liftplan/attribute_grammar.lark`.
 
@@ -172,7 +172,7 @@ ER {
 
 Os atributos herdados só dependem do pai e dos irmãos à _esquerda_ (a semana 2 só precisa de saber quantas semanas vieram antes). Uma gramática assim chama-se *L-atribuída*, e todos os atributos podem ser calculados numa só passagem pela árvore, da esquerda para a direita.
 
-Exemplo, com `const a : int = 2; var b : float = a * 1.5;` num bloco:
+Por exemplo, num bloco com `const a : int = 2; var b : float = a * 1.5;`, o cálculo é este:
 
 1. O bloco cria um ambiente novo e passa-o a `const a`.
 2. `const a` acrescenta `a` (tipo `int`, valor 2).
@@ -204,6 +204,6 @@ A gramática de atributos foi implementada em Python (`liftplan/checker.py`). Na
 - O ambiente é uma pilha: `push` ao entrar num bloco, `pop` ao sair.
 - `type` e `cv` são o resultado da função de cada expressão, e `vol` o das instruções.
 - Em vez de `valid`, guarda uma lista de erros com a posição de cada um (linha e coluna), o que mostra vários erros de uma vez.
-- *Completa a AST*: cada expressão fica com o seu tipo (`type`), e cada nome, atribuição e `do` fica ligado à declaração a que se refere (`decl`), segundo as regras de âmbito (uma variável local esconde a global com o mesmo nome). As ferramentas seguintes usam estas ligações em vez de procurarem os nomes outra vez.
+- A verificação completa a AST: cada expressão fica com o seu tipo (`type`), e cada nome, atribuição e `do` fica ligado à declaração a que se refere (`decl`), segundo as regras de âmbito (uma variável local esconde a global com o mesmo nome). As ferramentas seguintes usam estas ligações em vez de procurarem os nomes outra vez.
 
 A nova versão dá os mesmos erros, nas mesmas posições, que a anterior sobre a árvore do Lark; isso foi comparado nos exemplos e em programas com cada tipo de erro. A comparação encontrou um erro antigo: `rpe "hard"` fazia a verificação falhar em vez de dar um erro, e agora dá `rpe must be numeric`. Os exemplos com todos os erros semânticos encontraram outro semelhante, `load "heavy"`, também corrigido.

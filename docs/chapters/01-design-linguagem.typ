@@ -4,7 +4,7 @@
 
 == Domínio e propósito <sec:1-1>
 
-A *LiftPlan* é uma linguagem específica de domínio (_Domain-Specific Language_, DSL) para definir *programas de treino de força*. Um programa descreve o que um atleta deve fazer ao longo de várias semanas, organizado em rotinas, semanas, dias e sessões. Indica os exercícios, as séries, as repetições, a carga, a intensidade percebida (RPE) e os descansos.
+A *LiftPlan* é uma linguagem específica de domínio (_Domain-Specific Language_, DSL) para definir *programas de treino de força*. Um programa descreve o que um atleta deve fazer ao longo de várias semanas, organizado em rotinas, semanas, dias e sessões. Indica os exercícios, as séries, as repetições, a carga, o esforço sentido pelo atleta (RPE) e os descansos.
 
 Estes planos são hoje escritos em folhas de cálculo ou texto livre, que não detetam erros (um exercício nunca definido, um RPE fora da escala, uma semana em falta) nem calculam o volume de treino. A LiftPlan resolve isto: estrutura o plano, permite usar constantes e variáveis, adapta o treino com `last_rpe` e `fatigue`, verifica o plano antes de ser usado e calcula o seu volume.
 

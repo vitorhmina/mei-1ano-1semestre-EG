@@ -27,7 +27,7 @@ A @tab:tokens mostra os tipos de elementos que a linguagem reconhece.
   caption: [Elementos lexicais da LiftPlan.],
 ) <tab:tokens>
 
-Decisões principais:
+Na estrutura lexical, as principais decisões são estas:
 
 - As 28 palavras-chave são reservadas. `last_rpe` e `fatigue` não são: são nomes predefinidos.
 - `80.0` é lido como um só número decimal. Não existem `.5` nem `5.`, e os números negativos usam o operador `-`.
@@ -118,9 +118,9 @@ A ordem das operações (@tab:prec) está definida na própria gramática, por c
   caption: [Ordem das operações, da menos prioritária para a mais prioritária.],
 ) <tab:prec>
 
-Outras decisões:
+A gramática segue ainda outras decisões:
 
-- *Chavetas obrigatórias.* Cada `else` pertence sempre ao `if` anterior, sem ambiguidade.
-- *Estrutura mínima.* Uma rotina tem pelo menos uma semana, uma semana pelo menos um dia, um dia pelo menos uma sessão e um exercício pelo menos um atributo.
-- *O dia é um nível próprio* (`monday { ... }`). Espelha um calendário e permite várias sessões no mesmo dia.
-- *A gramática só define a forma.* Declarações, tipos, ordem das semanas, dias e sessões repetidos e a escala do RPE são verificados à parte (@cap:semantica).
+- As chavetas são obrigatórias, por isso cada `else` pertence sempre ao `if` anterior, sem ambiguidade.
+- Há uma estrutura mínima: uma rotina tem pelo menos uma semana, uma semana pelo menos um dia, um dia pelo menos uma sessão e um exercício pelo menos um atributo.
+- O dia é um nível próprio (`monday { ... }`), que espelha um calendário e permite várias sessões no mesmo dia.
+- A gramática só define a forma. Declarações, tipos, ordem das semanas, dias e sessões repetidos e a escala do RPE são verificados à parte (@cap:semantica).

@@ -10,12 +10,14 @@ Entre o texto de um programa e as ferramentas que o usam há quatro representaç
   caption: short-caption([Arquitetura da LiftPlan.], [Do programa aos resultados. A azul, a análise do programa; a amarelo, os grafos; a verde, as análises estáticas; a roxo, a transformação.]),
 ) <fig:arquitetura>
 
-- *Analisador sintático* (`liftplan/parser.py`): o Lark gera um analisador LALR(1) a partir da gramática (@cap:sintaxe). A árvore que devolve só é usada para construir a AST.
-- *AST* (`liftplan/ast.py`): construída pela classe `ToAst`, um `Transformer` do Lark (@sec:6-2).
-- *Verificação semântica* (`liftplan/checker.py`): percorre a AST, assinala os erros (@cap:semantica) e completa-a com os tipos e as declarações (@sec:3-5).
-- *CFG* (`liftplan/intermediate_representations/control_flow.py`): construído a partir da AST verificada (@sec:6-3). As duas análises estáticas correm sobre ele (@cap:analise).
-- *DFG* (`liftplan/intermediate_representations/data_flow.py`): construído a partir do CFG (@sec:6-4).
-- *Ferramentas*: a ficha de treino e a exportação para calendário (@cap:transformacao) e o `format` partem da AST; a linha de comandos e a extensão do VS Code (@cap:integracao) mostram os resultados.
+A @fig:arquitetura mostra o caminho de um programa, do texto até aos resultados:
+
+- O Lark gera o analisador sintático (`liftplan/parser.py`), do tipo LALR(1), a partir da gramática (@cap:sintaxe). A árvore que ele devolve só serve para construir a AST.
+- A AST (`liftplan/ast.py`) é construída pela classe `ToAst`, um `Transformer` do Lark (@sec:6-2).
+- A verificação semântica (`liftplan/checker.py`) percorre a AST, assinala os erros (@cap:semantica) e completa-a com os tipos e as declarações (@sec:3-5).
+- O CFG (`liftplan/intermediate_representations/control_flow.py`) é construído a partir da AST verificada (@sec:6-3), e as duas análises estáticas correm sobre ele (@cap:analise).
+- O DFG (`liftplan/intermediate_representations/data_flow.py`) é construído a partir do CFG (@sec:6-4).
+- As ferramentas usam estas representações: a ficha de treino e a exportação para calendário (@cap:transformacao) e o `format` partem da AST, e a linha de comandos e o _Language Server_ (@cap:integracao) mostram os resultados.
 
 Todos os comandos de `python -m liftplan` seguem estes passos pela mesma ordem.
 
@@ -79,7 +81,7 @@ Para cada sessão calcula-se o número de nós `N`, de arestas `E`, de decisões
 ) <tab:cfg-exemplos>
 ]
 
-*Validação.* Os testes (`tests/test_control_flow.py`) verificam, para todos os exemplos, que `M` é sempre o número de decisões mais um, que todos os nós de uma sessão estão num caminho da entrada à saída, e que as arestas de retorno vão sempre para o cabeçalho de um ciclo. Verificam também a forma do grafo em casos pequenos: instruções seguidas num só bloco, um `if` sem `else` e as declarações globais antes da primeira sessão.
+Os testes do CFG (`tests/test_control_flow.py`) verificam, para todos os exemplos, que `M` é sempre o número de decisões mais um, que todos os nós de uma sessão estão num caminho da entrada à saída, e que as arestas de retorno vão sempre para o cabeçalho de um ciclo. Verificam também a forma do grafo em casos pequenos: instruções seguidas num só bloco, um `if` sem `else` e as declarações globais antes da primeira sessão.
 
 == Grafo de fluxo de dados (DFG) <sec:6-4>
 
@@ -90,14 +92,16 @@ Para o construir, percorre-se o CFG e guarda-se, em cada ponto, que instrução 
 
 Na @fig:dfg, a carga do agachamento (linha 18) pode vir de quatro sítios: o peso normal (linha 12), o peso mais leve para quem está cansado (linha 15), ou o ajuste feito na volta anterior, para baixo (linha 20) ou para cima (linha 22).
 
-*Limitações.* O grafo conta com todos os caminhos do CFG, mesmo os que têm uma condição impossível, por isso pode ter arestas a mais.
+O DFG tem uma limitação: conta com todos os caminhos do CFG, mesmo os que têm uma condição impossível, por isso pode ter arestas a mais.
 
 == Escolha das representações <sec:6-5>
 
-- *A AST serve para tudo o que depende da estrutura do programa.* A verificação semântica segue os âmbitos (blocos dentro de blocos); a ficha de treino escreve cada `if` e cada ciclo como texto, por isso precisa de saber que instruções formam cada ramo e cada corpo; o _pretty-printer_ reescreve o programa.
-- *O CFG serve para as análises que dependem do fluxo.* O intervalo de volume depende de que ramo corre e de quantas voltas dá cada ciclo, e o código morto é, por definição, uma pergunta sobre as arestas que nunca podem ser seguidas. As duas são análises de fluxo de dados para a frente sobre o CFG (@cap:analise).
-- *O DFG serve para perguntas sobre os valores*, como "de onde vem a carga deste exercício?". A AST só liga cada variável à sua declaração, e não à atribuição que lhe deu o valor. As duas análises não usam o DFG, porque ele não guarda as condições nem o número de voltas dos ciclos, de que elas precisam.
-- *Não há grafo de dependências do programa (PDG).* Juntaria as dependências de dados às de controlo, mas nenhuma das ferramentas precisa das duas ao mesmo tempo.
+Cada representação responde a um tipo de pergunta:
+
+- A AST serve para tudo o que depende da estrutura do programa. A verificação semântica segue os âmbitos (blocos dentro de blocos); a ficha de treino escreve cada `if` e cada ciclo como texto, por isso precisa de saber que instruções formam cada ramo e cada corpo; o _pretty-printer_ reescreve o programa.
+- O CFG serve para as análises que dependem do fluxo. O intervalo de volume depende de que ramo corre e de quantas voltas dá cada ciclo, e o código morto é, por definição, uma pergunta sobre as arestas que nunca podem ser seguidas. As duas são análises de fluxo de dados para a frente sobre o CFG (@cap:analise).
+- O DFG serve para perguntas sobre os valores, como "de onde vem a carga deste exercício?". A AST só liga cada variável à sua declaração, e não à atribuição que lhe deu o valor. As duas análises não usam o DFG, porque ele não guarda as condições nem o número de voltas dos ciclos, de que elas precisam.
+- Não há grafo de dependências do programa (PDG). Juntaria as dependências de dados às de controlo, mas nenhuma das ferramentas precisa das duas ao mesmo tempo.
 
 #page(flipped: true, margin: 1.5cm)[
   #figure(image("../figures/ast.pdf", width: 100%, height: 15.2cm, fit: "contain"),

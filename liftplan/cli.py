@@ -10,7 +10,7 @@
     from-ics   rebuild the program from an exported calendar
     ast        abstract syntax tree (DOT, or SVG/PNG/PDF with Graphviz)
     format     the program laid out the standard way (through the AST)
-    editor     JSON for the VS Code extension (program text on stdin)
+    editor     language server (LSP) for VS Code and other editors
 """
 import argparse
 import os
@@ -214,9 +214,9 @@ def cmd_ast(args):
 
 
 def cmd_editor(args):
-    """Answer the VS Code extension."""
-    from .editor import main as editor_main
-    editor_main()
+    """Start the language server; the editor talks to it over stdin/stdout."""
+    from .editor.server import main as server_main
+    server_main()
 
 
 def iso_date(text):
@@ -292,7 +292,7 @@ def main(argv=None):
     p.add_argument("-o", "--output", help="output .lp file (default: stdout)")
     p.set_defaults(run=cmd_format)
 
-    p = sub.add_parser("editor", help="JSON for the VS Code extension (program on stdin)")
+    p = sub.add_parser("editor", help="language server (LSP) for VS Code and other editors")
     p.set_defaults(run=cmd_editor)
 
     args = ap.parse_args(argv)

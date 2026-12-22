@@ -9,7 +9,7 @@
     (name: "Vítor Mina", id: "PG64044"),
   ),
   course: "Engenharia Gramatical",
-  programme: "Mestrado de Engenharia Informática",
+  programme: "Mestrado em Engenharia Informática",
   date: "14 de janeiro de 2027",
   lists: true,              // true → acrescenta índices de figuras e tabelas
 )

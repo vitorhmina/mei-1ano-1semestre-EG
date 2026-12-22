@@ -7,11 +7,11 @@ Editor support for LiftPlan (`.lp`) files:
 - **Outline**: program > routines > weeks > days > sessions, plus the global variables and exercises.
 - **Volume above each session**: the volume range from the static analysis, e.g. `Volume: 1800 to 5060 kg`.
 
-The extension does no analysis of its own. It sends the open file to `python -m liftplan editor` (in [`liftplan/editor/__init__.py`](../__init__.py)) and shows the JSON it gets back, so the editor always agrees with the command line. There's no language server: one Python process per change, 300 ms after you stop typing.
+The extension does no analysis of its own. It starts the LiftPlan language server, `python -m liftplan editor` ([`liftplan/editor/server.py`](../server.py)), and connects VS Code to it over LSP. The server uses the same code as the command line, so the editor always agrees with it. Any other editor with an LSP client can use the same server: associate `.lp` files with that command.
 
 ## Run it
 
-Needs Node.js, VS Code, and Python with Lark (`pip install lark`).
+Needs Node.js, VS Code, and Python 3.9+ with Lark and pygls (`pip install lark pygls`).
 
 ```bash
 cd liftplan/editor/vscode-extension
@@ -23,4 +23,4 @@ In Windows PowerShell, if it says "running scripts is disabled", use `npm.cmd` i
 
 Then open this folder in VS Code and press **F5**. A second VS Code window opens on `examples/`; open any `.lp` file there. `editor_demo.lp` is made for showing the extension: it lists edits to try live at the bottom.
 
-If `python` isn't the Python with Lark, set **LiftPlan: Python Path** (`liftplan.pythonPath`) in the settings.
+If `python` isn't the Python with Lark and pygls, set **LiftPlan: Python Path** (`liftplan.pythonPath`) in the settings.

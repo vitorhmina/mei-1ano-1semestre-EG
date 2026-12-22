@@ -1,18 +1,14 @@
-"""What the VS Code extension (vscode-extension/) asks for.
+"""What the editor shows for a LiftPlan file, worked out from its text.
 
-The extension sends the text of the open file on stdin and gets JSON back:
-
-    python -m liftplan editor < plan.lp
+`analyze(text)` gives
 
     {"diagnostics": [...],   errors and warnings, with where they are
      "symbols": [...],       the outline: program > routines > weeks > days > sessions
      "volumes": [...]}       volume range of each session, shown above it
 
-Lines and columns count from 1; the extension converts them for VS Code.
+Lines and columns count from 1. The language server (server.py) turns this
+into LSP for the editor.
 """
-import json
-import sys
-
 from lark.exceptions import UnexpectedCharacters, UnexpectedInput, UnexpectedToken
 
 from ..analysis.dead_code import dead_code_found
@@ -186,9 +182,3 @@ def analyze(text):
     result["volumes"] = volumes(program, source)
     return result
 
-
-def main():
-    """Read the file's text and answer with JSON."""
-    # utf-8-sig drops the BOM PowerShell adds when you pipe a file in
-    text = sys.stdin.buffer.read().decode("utf-8-sig")
-    sys.stdout.write(json.dumps(analyze(text)))

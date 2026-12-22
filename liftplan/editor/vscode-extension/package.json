@@ -2,7 +2,7 @@
   "name": "liftplan",
   "displayName": "LiftPlan",
   "description": "Syntax highlighting, errors, dead code warnings, outline and session volumes for LiftPlan training plans.",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "publisher": "eg-group-06",
   "engines": {
     "vscode": "^1.100.0"
@@ -16,6 +16,9 @@
   ],
   "scripts": {
     "compile": "tsc -p ./"
+  },
+  "dependencies": {
+    "vscode-languageclient": "^9.0.1"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
@@ -44,7 +47,7 @@
         "liftplan.pythonPath": {
           "type": "string",
           "default": "python",
-          "description": "Python executable with Lark installed (the one you run `python -m liftplan` with)."
+          "description": "Python executable with Lark and pygls installed (the one you run `python -m liftplan` with)."
         },
         "liftplan.showVolumes": {
           "type": "boolean",
