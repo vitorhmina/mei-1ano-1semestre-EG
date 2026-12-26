@@ -6,6 +6,7 @@
     volume     volume range [min, max] per session, week and program, and
                weeks whose volume rises more than 10% on the week before
     dead-code  if branches and loops that never run
+    remove-dead-code  the program without them (comments and layout kept)
     unused     values that are set but nothing reads (from the data-flow graph)
     analyze    every analysis, one after the other
     export     calendar file (.ics) for Google Calendar, Outlook, ...
@@ -21,7 +22,7 @@ from datetime import date, datetime
 
 from lark.exceptions import UnexpectedInput
 
-from .analysis.dead_code import dead_code
+from .analysis.dead_code import dead_code, remove_dead_code
 from .analysis.unused_values import unused_values
 from .analysis.volume_range import BUILTINS, report_table, volume_ranges, volume_rises
 from .calendar_export.ics import first_monday, from_ics, to_ics
@@ -150,6 +151,23 @@ def cmd_dead_code(args):
     """Show the code that never runs."""
     _, program, _ = load(args.file)
     show_dead_code(program)
+
+
+def cmd_remove_dead_code(args):
+    """Write the program without the code that never runs."""
+    source, _, _ = load(args.file)          # stops here if the program has errors
+    text, removed, left = remove_dead_code(source)
+    for warning in left:
+        print(warning, file=sys.stderr)
+    if args.output:
+        with open(args.output, "w", encoding="utf-8") as f:
+            f.write(text)
+        print(f"{removed} piece{'s' if removed != 1 else ''} of dead code removed; "
+              f"program written to {args.output}")
+    else:
+        sys.stdout.write(text)
+        # the count goes to stderr, so `... > clean.lp` gets only the program
+        print(f"{removed} piece{'s' if removed != 1 else ''} of dead code removed", file=sys.stderr)
 
 
 def cmd_unused(args):
@@ -295,6 +313,11 @@ def main(argv=None):
     p = sub.add_parser("dead-code", help="if branches and loops that never run")
     p.add_argument("file", help="LiftPlan program (.lp)")
     p.set_defaults(run=cmd_dead_code)
+
+    p = sub.add_parser("remove-dead-code", help="the program without the code that never runs")
+    p.add_argument("file", help="LiftPlan program (.lp)")
+    p.add_argument("-o", "--output", help="output .lp file (default: stdout)")
+    p.set_defaults(run=cmd_remove_dead_code)
 
     p = sub.add_parser("unused", help="values that are set but nothing reads")
     p.add_argument("file", help="LiftPlan program (.lp)")

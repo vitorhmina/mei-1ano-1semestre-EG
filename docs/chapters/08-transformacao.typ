@@ -59,3 +59,32 @@ A exportação tem estas limitações:
 - As horas são "flutuantes" (sem fuso horário): a aplicação usa o fuso do calendário. A duração é fixa (`--duration`), e não estimada a partir das séries e dos descansos.
 - O que depende de `last_rpe` e `fatigue` só se sabe durante o treino, por isso fica como instrução condicional e não como valor.
 - A reconstrução só funciona com o ficheiro gerado por `export`. As aplicações de calendário descartam as propriedades `X-LIFTPLAN-*` quando exportam de novo.
+
+== Remoção do código morto <sec:8-2>
+
+A remoção do código morto reescreve um programa sem as partes que nunca correm. É uma transformação guiada pela análise da @sec:7-2: como essa análise nunca dá um aviso falso, tirar o que ela encontra não muda nenhuma execução, e o programa que fica tem os mesmos intervalos de volume. O comando `remove-dead-code` aplica-a a um ficheiro inteiro (`python -m liftplan remove-dead-code examples/dead_code.lp -o limpo.lp`), e no editor cada aviso de código morto tem a mesma correção na lâmpada.
+
+Cada caso tem a sua regra (`liftplan/analysis/dead_code.py`):
+
+- um `if` que nunca corre, ou um `repeat` ou `circuit` com 0 voltas, desaparece;
+- um `if` com um ramo morto é substituído pelo ramo que corre, com as suas instruções um nível de indentação para fora.
+
+No rascunho `examples/dead_code.lp` (@sec:7-2), a sessão fica só com a série que corre:
+
+#snippet(size: 8.5pt)[
+```text
+session "Legs" {
+    do Squat sets 5 reps 5 load 100 kg;
+}
+```
+]
+
+A transformação muda o texto e não a AST. Passar pela AST e pelo _pretty-printer_ (o comando `format`) perderia todos os comentários do ficheiro; assim, só mudam as linhas do código morto, e o resto fica como foi escrito, comentários incluídos. Os casos podem estar uns dentro dos outros (um `if` morto dentro do `else` que fica), por isso remove-se um de cada vez, sempre o último do ficheiro, e a análise corre de novo antes do seguinte. Remover código morto não cria código morto novo, porque a parte do programa que corre não muda, por isso o processo termina.
+
+Os testes (`tests/test_dead_code.py`) verificam, para cada caso, que o resultado é válido, que já não tem código morto e que tem os mesmos intervalos de volume que o original. Verificam também que um programa sem código morto fica igual, que os comentários do ramo que fica se mantêm e que os ficheiros com fins de linha do Windows funcionam.
+
+A remoção tem estas limitações:
+
+- Um caso que partilha a linha com outra instrução fica onde está, com um aviso, porque cortar só parte de uma linha poderia deixar o texto num estado estranho.
+- Um ramo que declara variáveis também fica: ao sair do seu bloco, essas declarações passariam para o bloco de fora, onde o nome pode já existir.
+- Depois de remover o código morto, uma constante que só era usada nele passa a ser um valor nunca usado (@sec:7-4). No exemplo, é o caso de `deload`.

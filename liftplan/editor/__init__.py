@@ -23,7 +23,7 @@ import re
 
 from lark.exceptions import UnexpectedCharacters, UnexpectedInput, UnexpectedToken
 
-from ..analysis.dead_code import dead_code_found
+from ..analysis.dead_code import dead_code_found, removal
 from ..analysis.unused_values import unused_values_found
 from ..analysis.volume_range import BUILTINS, Interval, fmt, volume_rises, volume_ranges, weekly_change
 from .. import ast
@@ -325,6 +325,18 @@ def unused_value_fix(stmt, message, source):
     return None
 
 
+def dead_code_fix(stmt, message, source):
+    """The same removal the `remove-dead-code` command makes, for one piece."""
+    change = removal(stmt, message, [line.rstrip("\r") for line in source.lines])
+    if change is None:
+        return None
+    first, last, new = change
+    title = "Keep only the part that runs" if new else "Remove the code that never runs"
+    return {"title": title,
+            "edits": [{"line": first, "column": 1, "end_line": last + 1, "end_column": 1,
+                       "new_text": "".join(line + "\n" for line in new)}]}
+
+
 def with_fix(item, fix):
     """A diagnostic with its quick fix, if there is one."""
     if fix is not None:
@@ -363,8 +375,9 @@ def analyze(text):
     # we just checked it ourselves, so tell the analyses not to check it again
     program.checked = True
     for node, message in dead_code_found(program):
-        result["diagnostics"].append(diagnostic(source.span(node.pos), message,
-                                                "dead code", "warning"))
+        result["diagnostics"].append(with_fix(
+            diagnostic(source.span(node.pos), message, "dead code", "warning"),
+            dead_code_fix(node, message, source)))
     for node, message in unused_values_found(program):
         result["diagnostics"].append(with_fix(
             diagnostic(source.span(node.pos), message, "unused value", "warning"),

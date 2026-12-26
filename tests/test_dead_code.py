@@ -85,3 +85,83 @@ def test_the_dead_code_example():
         "line 11: warning: the condition is always false, so only the else part runs",
         "line 16: warning: this repeat runs 0 times, so its body never runs",
     ]
+
+
+# ---- removing it (remove_dead_code) ------------------------------------------------
+# The key property: the program that's left is valid, has no dead code, and has
+# the same volume ranges, because only code that never runs was taken out.
+
+from liftplan import volume_ranges
+from liftplan.analysis.dead_code import remove_dead_code
+
+
+def removed(src):
+    text, count, left = remove_dead_code(src)
+    assert check(text)[0] == []
+    assert volume_ranges(text) == volume_ranges(src)
+    return text, count, left
+
+
+def body(text):
+    """The lines of the first session, without their indentation (`program`
+    puts the session's `} }` and then `} } }` on the last two lines)."""
+    lines = [line.strip() for line in text.splitlines()]
+    start = next(i for i, line in enumerate(lines) if line.startswith("monday"))
+    return lines[start + 1:-2]
+
+
+def test_the_dead_code_example_loses_its_dead_code():
+    text, count, left = removed((EXAMPLES / "dead_code.lp").read_text(encoding="utf-8"))
+    assert (count, left, dead(text)) == (3, [], [])
+    assert "                    do Squat sets 5 reps 5 load 100 kg;" in text.splitlines()
+
+
+@pytest.mark.parametrize("name", ["gym_split.lp", "home_workout.lp", "leg_day.lp", "all_features.lp"])
+def test_a_program_without_dead_code_is_left_as_it_is(name):
+    src = (EXAMPLES / name).read_text(encoding="utf-8")
+    assert removed(src) == (src, 0, [])
+
+
+def test_the_branch_that_runs_keeps_its_comments():
+    src = program({"monday": "if (fatigue > 10) {\nrest 1;\n} else {   // the usual\nrest 2; // short\n}"})
+    text, count, _ = removed(src)
+    assert count == 1 and body(text) == ["// the usual", "rest 2; // short"]
+
+
+def test_dead_code_inside_the_branch_that_runs_goes_too():
+    src = program({"monday": "if (fatigue > 10) {\nrest 1;\n} else {\nrepeat 0 times {\nrest 3;\n}\nrest 2;\n}"})
+    text, count, _ = removed(src)
+    assert count == 2 and body(text) == ["rest 2;"]
+
+
+def test_a_one_line_block():
+    src = program({"monday": "if (k > 2) { rest 1; } else { rest 2; }"}, "const k : int = 3;")
+    text, _, _ = removed(src)
+    assert body(text) == ["rest 1;"]
+
+
+def test_a_branch_that_declares_a_variable_is_left_in_place():
+    src = program({"monday": "if (fatigue > 10) {\nrest 1;\n} else {\nvar w : float = 1.0;\ndo Squat sets 1 reps 1 load w kg;\n}"})
+    text, count, left = removed(src)
+    assert (text, count) == (src, 0)
+    assert left == ["line 5: warning: the condition is always false, so only the else part runs (left in place)"]
+
+
+def test_code_that_shares_a_line_is_left_in_place():
+    src = program({"monday": "rest 1; repeat 0 times { rest 2; }"})
+    text, count, left = removed(src)
+    assert (text, count, len(left)) == (src, 0, 1)
+
+
+def test_windows_line_ends():
+    src = (EXAMPLES / "dead_code.lp").read_text(encoding="utf-8").replace("\n", "\r\n")
+    text, count, _ = removed(src)
+    assert count == 3 and dead(text) == []
+
+
+def test_the_command(tmp_path, capsys):
+    from liftplan.cli import main
+    out = tmp_path / "clean.lp"
+    assert main(["remove-dead-code", str(EXAMPLES / "dead_code.lp"), "-o", str(out)]) == 0
+    assert "3 pieces of dead code removed" in capsys.readouterr().out
+    assert dead(out.read_text(encoding="utf-8")) == []

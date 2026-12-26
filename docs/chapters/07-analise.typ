@@ -118,7 +118,7 @@ A análise tem estas limitações:
 
 - A análise herda a imprecisão dos intervalos (@sec:7-1). Pode deixar escapar código morto, por exemplo quando a condição depende da relação entre duas variáveis, mas nunca dá um aviso falso: se diz que um ramo nunca corre, é verdade para qualquer execução.
 - Os ciclos com mais de 1000 voltas usam _widening_, o que pode esconder código morto dentro deles.
-- Um aviso diz onde está o problema, mas não o corrige: apagar o ramo ou mudar a condição é uma decisão do treinador.
+- Um aviso diz onde está o problema, mas o programa só muda se o treinador quiser: o código morto pode ser removido automaticamente (@sec:8-2), mas às vezes o que está errado é a condição, e não o ramo.
 
 == Aumentos de volume de uma semana para a outra <sec:7-3>
 

@@ -63,6 +63,7 @@ python -m liftplan check examples/gym_split.lp
 | `check` | erros e volume garantido | `examples/semantic_errors.lp` |
 | `volume` | volume mínimo e máximo, e aviso das semanas que sobem mais de 10% | `examples/warnings.lp` |
 | `dead-code` | partes que nunca correm | `examples/dead_code.lp` |
+| `remove-dead-code` | o programa sem essas partes (mantém os comentários) | `examples/dead_code.lp -o out/limpo.lp` |
 | `unused` | valores que nada chega a ler | `examples/warnings.lp` |
 | `analyze` | todas as análises anteriores | `examples/gym_split.lp` |
 | `ast` | árvore de sintaxe abstrata | `examples/home_workout.lp -o out/ast.png` |

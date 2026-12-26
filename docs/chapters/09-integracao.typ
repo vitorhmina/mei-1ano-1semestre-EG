@@ -12,7 +12,7 @@ A LiftPlan usa-se pela linha de comandos, que faz tudo, ou num editor, que mostr
     [Verificar e arrumar o programa], [`check`, `format`],
     [Ver as representações intermédias], [`ast`, `graph` (CFG), `data-flow` (DFG)],
     [Correr as análises], [`volume`, `dead-code`, `unused`, `analyze` (todas)],
-    [Exportar para o calendário e voltar], [`export`, `from-ics`],
+    [Transformar o programa], [`export` e `from-ics` (calendário), `remove-dead-code`],
   ),
   caption: [Comandos da LiftPlan.],
 ) <tab:comandos>
@@ -25,7 +25,7 @@ O _Language Server_ da LiftPlan mostra os resultados no editor enquanto se escre
 
 - realce de sintaxe das palavras reservadas, tipos, dias, unidades, texto e comentários;
 - erros e avisos enquanto se escreve: erros de sintaxe, erros semânticos (@tab:props), o código morto (@sec:7-2), os aumentos de volume acima de 10% (@sec:7-3) e os valores nunca usados (@sec:7-4), sublinhados no sítio certo e listados no painel _Problems_;
-- correções rápidas (_quick fixes_, a lâmpada ao lado do erro): trocar um nome mal escrito pela sugestão do erro (`'Sqaut'` por `'Squat'`) e apagar um valor nunca usado;
+- correções rápidas (_quick fixes_, a lâmpada ao lado do erro): trocar um nome mal escrito pela sugestão do erro (`'Sqaut'` por `'Squat'`), apagar um valor nunca usado e remover o código morto (@sec:8-2);
 - a estrutura do programa no painel _Outline_: programa, rotinas, semanas, dias e sessões, e ainda as variáveis globais e os exercícios;
 - o volume de cada sessão por cima dela (`Volume: 1800 to 5060 kg`), vindo da análise da @sec:7-1, e o de cada semana com a variação em relação à anterior (`Week volume: 14933 to 15173 kg (+5.8% on week 1)`);
 - navegação pelos nomes: ir para a declaração de uma variável ou de um exercício (Ctrl+clique), encontrar todos os sítios onde é usado e realçá-los no texto, com uma cor diferente onde a variável recebe um valor;

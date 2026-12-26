@@ -115,3 +115,12 @@ def test_week_lenses_give_the_change_on_the_week_before():
     result = analyze((EXAMPLES / "gym_split.lp").read_text(encoding="utf-8"))
     weeks = [v["text"] for v in result["volumes"] if v["text"].startswith("Week")]
     assert weeks == ["Week volume: 14338 kg", "Week volume: 14933 to 15173 kg (+5.8% on week 1)"]
+
+
+def test_dead_code_has_the_same_fix_as_the_command():
+    result = analyze((EXAMPLES / "dead_code.lp").read_text(encoding="utf-8"))
+    assert fixes(result) == [(8, "Remove the code that never runs"),
+                             (11, "Keep only the part that runs"),
+                             (16, "Remove the code that never runs")]
+    [keep] = [d for d in result["diagnostics"] if d["line"] == 11][0]["fixes"]
+    assert keep["edits"][0]["new_text"] == "                    do Squat sets 5 reps 5 load 100 kg;\n"
